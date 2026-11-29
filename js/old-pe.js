@@ -129,11 +129,11 @@
           return '<a href="' + item[0] + '"' + (item[2] === current ? ' class="is-current"' : "") + ">" + item[1] + "</a>";
         }).join("") +
         '<a href="/pe.html">VMcraftPE</a></nav>' +
-        '<div class="op-nav-end"><a class="op-btn op-btn-ghost" href="/forum/">Форум</a><a class="op-btn op-btn-green" href="/old-pe/download-versions/">Скачать</a></div>' +
+        '<div class="op-nav-end"><a class="op-btn op-btn-green" href="/old-pe/download-versions/">Скачать</a></div>' +
       "</div></header>" +
       '<main>' + body + "</main>" +
       '<footer class="op-foot"><div class="op-wrap">' +
-        '<p><a href="/old-pe/">Старая (альфа) VMcraftPE</a><a href="/old-pe/packages/">Магазин</a><a href="/forum/">Форум</a><a href="/old-pe/download-versions/">Версии</a><a href="/pe.html">VMcraftPE</a><a href="/privacy.html">Конфиденциальность</a></p>' +
+        '<p><a href="/old-pe/">Старая (альфа) VMcraftPE</a><a href="/old-pe/packages/">Магазин</a><a href="/old-pe/download-versions/">Версии</a><a href="/pe.html">VMcraftPE</a><a href="/privacy.html">Конфиденциальность</a></p>' +
         "<p>Старая (альфа) VMcraftPE — страница VMcraftPE от VMRcompany. Каталог читает публичный API ContentDB и показывает настоящие пакеты. Это не официальный сайт Luanti и не связано с Mojang, Microsoft и Minecraft.</p>" +
       "</div></footer>" +
       '<aside class="op-cookie" id="cookieBanner"><p>Мы используем cookies, чтобы сайт работал удобнее. <a href="/privacy.html">Политика конфиденциальности</a></p><button class="op-btn op-btn-green" id="cookieAccept" type="button">Принять</button></aside>';
@@ -370,8 +370,7 @@
         if (tagNames.length) side += "<p>Метки: " + esc(tagNames.join(", ")) + "</p>";
       }
       side += '<a class="op-btn op-btn-green" href="' + esc(download) + '">Скачать пакет</a>';
-      side += '<a class="op-btn op-btn-ghost" href="/forum/topic/' + encodeURIComponent(pkg.author || author) + "/" + encodeURIComponent(pkg.name || name) + '/">Форум</a>';
-      [["Сайт", pkg.website], ["Исходный код", pkg.repo], ["Задачи", pkg.issue_tracker], ["Форум", pkg.forum_url], ["Поддержать", pkg.donate_url]].forEach(function (link) {
+      [["Сайт", pkg.website], ["Исходный код", pkg.repo], ["Задачи", pkg.issue_tracker], ["Поддержать", pkg.donate_url]].forEach(function (link) {
         if (link[1]) side += '<a class="op-btn op-btn-ghost" href="' + esc(link[1]) + '" target="_blank" rel="noopener">' + link[0] + "</a>";
       });
       var depList = [];
