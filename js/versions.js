@@ -1,5 +1,6 @@
 const RELEASES_API = "https://api.github.com/repos/VMRcompany/vmcraft-updates/releases";
-const LOCAL_RELEASES_URL = "data/releases.json?v=20260929a";
+const LOCAL_RELEASES_URL = "data/releases.json?v=20261209a";
+const LATEST_FEED_URL = "https://raw.githubusercontent.com/VMRcompany/vmcraft-updates/main/latest.json";
 
 let cachedReleases = Array.isArray(window.VMCRAFT_RELEASES) ? window.VMCRAFT_RELEASES : null;
 
@@ -55,10 +56,32 @@ function mergeReleases(...lists) {
   lists.flat().forEach((rel) => {
     if (!rel || rel.draft) return;
     const key = rel.tag_name || rel.name;
-    if (!key || map.has(key)) return;
-    map.set(key, rel);
+    if (!key) return;
+    const prev = map.get(key);
+    // Prefer the copy that actually has an APK asset.
+    if (!prev || (!apkOf(prev) && apkOf(rel))) map.set(key, rel);
   });
   return [...map.values()].sort(newerFirst);
+}
+
+function releaseFromFeed(feed) {
+  if (!feed || !feed.apkUrl) return null;
+  const tag = feed.versionName || feed.tag_name || "";
+  if (!tag) return null;
+  const name = String(feed.apkUrl).split("/").pop() || ("VMcraft-" + tag + "-release.apk");
+  return {
+    tag_name: tag,
+    name: "VMcraft " + tag,
+    published_at: feed.published_at || new Date().toISOString(),
+    body: feed.changelog || "",
+    draft: false,
+    prerelease: false,
+    assets: [{
+      name: name,
+      size: feed.size || 0,
+      browser_download_url: feed.apkUrl
+    }]
+  };
 }
 
 window.renderVersions = function renderVersions() {
@@ -123,12 +146,7 @@ async function fetchGithubNewestFirst() {
 async function loadReleases() {
   if (cachedReleases) window.renderVersions();
 
-  let githubOk = false;
-  try {
-    const github = await fetchGithubNewestFirst();
-    githubOk = github.length > 0;
-  } catch (_) { /* local fallback */ }
-
+  // 1) Local mirror first — works even when api.github.com is rate-limited or blocked.
   try {
     const local = await tryJson(LOCAL_RELEASES_URL);
     if (Array.isArray(local) && local.length) {
@@ -136,6 +154,23 @@ async function loadReleases() {
       window.renderVersions();
     }
   } catch (_) { /* ignore */ }
+
+  // 2) latest.json feed — tiny raw file, usually reachable when API is not.
+  try {
+    const feed = await tryJson(LATEST_FEED_URL + "?t=" + Date.now());
+    const fromFeed = releaseFromFeed(feed);
+    if (fromFeed) {
+      cachedReleases = mergeReleases(asList(cachedReleases), [fromFeed]);
+      window.renderVersions();
+    }
+  } catch (_) { /* ignore */ }
+
+  // 3) Live GitHub API for the full history when available.
+  let githubOk = false;
+  try {
+    const github = await fetchGithubNewestFirst();
+    githubOk = github.length > 0;
+  } catch (_) { /* local/feed fallback already applied */ }
 
   if (!asList(cachedReleases).length && !githubOk) {
     cachedReleases = "error";
