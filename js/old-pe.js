@@ -1,5 +1,6 @@
 (function () {
-  var API = "https://content.luanti.org";
+  var API = "https://content.luanti.ru";
+  var API_FALLBACK = "https://content.luanti.org";
   var root = document.getElementById("oldpe");
   var bootPath = location.pathname;
   if (!root) return;
@@ -49,13 +50,29 @@
     var path = decodeURIComponent(location.pathname).replace(/\/index\.html$/i, "");
     if (path.length > 1 && path.charAt(path.length - 1) === "/") path = path.slice(0, -1);
     if (path === "/old-pe") return { name: "home" };
-    if (path === "/old-pe/download-versions") return { name: "downloads" };
+    if (path === "/old-pe/download-versions") return { name: "download-hub" };
+    if (path === "/old-pe/download-android") return { name: "download-android" };
+    if (path === "/old-pe/download-windows") return { name: "download-windows" };
     if (path === "/old-pe/packages") return { name: "store" };
     var parts = path.split("/");
     if (parts.length === 4 && parts[1] === "old-pe" && parts[2] && parts[3]) {
       return { name: "package", author: parts[2], pkg: parts[3] };
     }
     return { name: "missing" };
+  }
+
+  function fetchJson(urls) {
+    var list = Array.isArray(urls) ? urls.slice() : [urls];
+    function next(index) {
+      if (index >= list.length) return Promise.reject(new Error("fetch"));
+      return fetch(list[index]).then(function (res) {
+        if (!res.ok) throw new Error("http");
+        return res.json();
+      }).catch(function () {
+        return next(index + 1);
+      });
+    }
+    return next(0);
   }
 
   function query() {
@@ -118,7 +135,8 @@
     var links = [
       ["/old-pe/#features", "Особенности", "home"],
       ["/old-pe/#gallery", "Галерея", "home"],
-      ["/old-pe/download-versions/", "Скачать", "downloads"],
+      ["/old-pe/download-android/", "Android", "download-android"],
+      ["/old-pe/download-windows/", "Windows", "download-windows"],
       ["/old-pe/packages/", "Магазин", "store"]
     ];
     root.innerHTML =
@@ -133,7 +151,7 @@
       "</div></header>" +
       '<main>' + body + "</main>" +
       '<footer class="op-foot"><div class="op-wrap">' +
-        '<p><a href="/old-pe/">Старая (альфа) VMcraftPE</a><a href="/old-pe/packages/">Магазин</a><a href="/old-pe/download-versions/">Версии</a><a href="/pe.html">VMcraftPE</a><a href="/privacy.html">Конфиденциальность</a></p>' +
+        '<p><a href="/old-pe/">Старая (альфа) VMcraftPE</a><a href="/old-pe/packages/">Магазин</a><a href="/old-pe/download-android/">Android</a><a href="/old-pe/download-windows/">Windows</a><a href="/pe.html">VMcraftPE</a><a href="/privacy.html">Конфиденциальность</a></p>' +
         "<p>Старая (альфа) VMcraftPE — страница VMcraftPE от VMRcompany. Каталог читает публичный API ContentDB и показывает настоящие пакеты. Это не официальный сайт Luanti и не связано с Mojang, Microsoft и Minecraft.</p>" +
       "</div></footer>" +
       '<aside class="op-cookie" id="cookieBanner"><p>Мы используем cookies, чтобы сайт работал удобнее. <a href="/privacy.html">Политика конфиденциальности</a></p><button class="op-btn op-btn-green" id="cookieAccept" type="button">Принять</button></aside>';
@@ -169,25 +187,29 @@
   function renderHome() {
     document.title = "Старая (альфа) VMcraftPE — VMcraftPE";
     shell("home",
-      '<section class="op-hero"><div class="op-wrap">' +
+      '<section class="op-hero"><div class="op-hero-bg" aria-hidden="true"></div><div class="op-wrap">' +
         "<h1>Старая (альфа) VMcraftPE</h1>" +
-        '<i class="op-kicker">VMcraftPE для Android</i>' +
-        '<p class="op-lead">Воксельная песочница MineHolde на телефоне: свои миры, серверы, настройки и каталог игр, модов и текстур. Ниже — реальные кадры с телефона и тот же каталог, что открывается в игре.</p>' +
+        '<span class="op-kicker">Android и Windows · MineHolde</span>' +
+        '<p class="op-lead">Воксельная песочница MineHolde: свои миры, серверы, настройки и каталог игр, модов и текстур. На телефоне — сенсорное управление, на ПК — клавиатура и мышь. Ниже кадры из игры и тот же каталог, что открывается в клиенте.</p>' +
         '<div class="op-actions"><a class="op-btn op-btn-blue" href="/old-pe/#features">Узнать больше</a><a class="op-btn op-btn-green" href="/old-pe/download-versions/">Скачать</a></div>' +
-        '<p class="op-news" id="opNews"><strong>Новости:</strong> версии APK собраны на странице скачивания.</p>' +
+        '<div class="op-platform-row">' +
+          '<a class="op-platform-card" href="/old-pe/download-android/"><strong>Скачать для Android</strong><span>APK для телефона и планшета. Сенсорное управление, отдельный пакет app.vmpe.game.</span></a>' +
+          '<a class="op-platform-card" href="/old-pe/download-windows/"><strong>Скачать для Windows</strong><span>Установщик для Windows 7+. Управление клавиатурой и мышью, отдельная программа.</span></a>' +
+        "</div>" +
+        '<p class="op-news" id="opNews" style="margin-top:22px"><strong>Новости:</strong> сборки Android и Windows собраны на страницах скачивания.</p>' +
       "</div></section>" +
       '<section class="op-section" id="features"><div class="op-wrap"><h2>Особенности</h2><div class="op-cols">' +
         "<div><h3>В игре</h3>" +
-          "<h4>Свои миры</h4><p>«Играть» открывает локальные миры. Игра, которая ставится вместе с приложением, в списке называется MineHolde.</p>" +
+          "<h4>Свои миры</h4><p>«Играть» открывает локальные миры. Игра, которая ставится вместе с клиентом, в списке называется MineHolde.</p>" +
           "<h4>Серверы</h4><p>Список показывает онлайн, пинг, адрес, порт и описание. Войти можно по имени на той же панели.</p>" +
           "<h4>Каталог в клиенте</h4><p>Игры, моды и наборы текстур ставятся из приложения. Превью пакета открывает его страницу на этом сайте.</p>" +
-          "<h4>Управление пальцем</h4><p>В мире слева джойстик, внизу панель предметов, справа меню, поиск и прыжок.</p>" +
+          "<h4>Android и Windows</h4><p>На телефоне — джойстик и панель предметов. На ПК — WASD, мышь и привычные горячие клавиши. Версии не конфликтуют.</p>" +
         "</div>" +
         "<div><h3>На сайте</h3>" +
           "<h4>Магазин</h4><p>Раздел читает публичный API каталога: поиск, фильтр по типу, описание, снимки, зависимости и отзывы настоящего пакета.</p>" +
           "<h4>Страница пакета</h4><p>Адрес вида /old-pe/автор/название/ — это идентификатор пакета в каталоге.</p>" +
-          "<h4>Все сборки</h4><p>На странице версий каждая сборка VMcraftPE скачивается одним нажатием.</p>" +
-          "<h4>Снимки с телефона</h4><p>Галерея ниже снята в установленном приложении, это не макеты.</p>" +
+          "<h4>Отдельные страницы скачивания</h4><p>Android APK и Windows-установщик лежат на разных страницах, чтобы сборки не путались.</p>" +
+          "<h4>Снимки из игры</h4><p>Галерея ниже снята в установленном клиенте, это не макеты.</p>" +
         "</div></div></div></section>" +
       '<section class="op-section" id="gallery"><div class="op-wrap"><h2>Галерея</h2><div class="op-gallery">' + galleryHtml() + "</div></div></section>"
     );
@@ -218,16 +240,52 @@
     return (rel.assets || []).filter(function (asset) { return /\.apk$/i.test(asset.name); })[0];
   }
 
-  function renderDownloads() {
+  function winOf(rel) {
+    return (rel.assets || []).filter(function (asset) {
+      return /Setup.*win64\.exe$/i.test(asset.name) || (/win64/i.test(asset.name) && /\.exe$/i.test(asset.name));
+    })[0] || (rel.assets || []).filter(function (asset) {
+      return /\.exe$/i.test(asset.name) && !/\.apk$/i.test(asset.name);
+    })[0];
+  }
+
+  function renderDownloadHub() {
     document.title = "Скачать — Старая (альфа) VMcraftPE";
-    shell("downloads", '<section class="op-section"><div class="op-wrap"><h2>Скачать VMcraftPE</h2><p class="op-status" id="opDl">Загрузка списка версий…</p></div></section>');
+    shell("download-hub",
+      '<section class="op-section"><div class="op-wrap"><h2>Скачать VMcraftPE</h2>' +
+      '<p class="op-lead" style="margin:0 auto 22px;text-align:center">Выберите платформу. Android и Windows — разные сборки и не конфликтуют друг с другом.</p>' +
+      '<div class="op-dl-hub">' +
+        '<a href="/old-pe/download-android/"><strong>Скачать для Android</strong><span>APK для телефона. Сенсорное управление. Пакет app.vmpe.game.</span></a>' +
+        '<a href="/old-pe/download-windows/"><strong>Скачать для Windows</strong><span>Установщик для Windows 7+. Клавиатура и мышь. Отдельная программа в Program Files.</span></a>' +
+      "</div></div></section>"
+    );
+  }
+
+  function renderPlatformDownloads(kind) {
+    var isWin = kind === "windows";
+    document.title = (isWin ? "Скачать для Windows" : "Скачать для Android") + " — Старая (альфа) VMcraftPE";
+    shell(isWin ? "download-windows" : "download-android",
+      '<section class="op-section"><div class="op-wrap">' +
+        "<h2>" + (isWin ? "Скачать для Windows" : "Скачать для Android") + "</h2>" +
+        '<p class="op-lead" style="margin:0 auto 18px;text-align:center">' +
+          (isWin
+            ? "Установщик VMcraftPE для Windows 7 и новее. В мастере установки есть ссылки на официальный сайт и политику конфиденциальности. Управление — клавиатура и мышь."
+            : "APK VMcraftPE для Android. Сенсорное управление. Эта страница не показывает установщик Windows.") +
+        "</p>" +
+        '<p style="text-align:center;margin:0 0 18px"><a class="op-btn op-btn-ghost" href="/old-pe/download-versions/">Ко всем платформам</a> ' +
+        (isWin
+          ? '<a class="op-btn op-btn-ghost" href="/old-pe/download-android/">Скачать для Android</a>'
+          : '<a class="op-btn op-btn-ghost" href="/old-pe/download-windows/">Скачать для Windows</a>') +
+        '</p><p class="op-status" id="opDl">Загрузка списка версий…</p></div></section>'
+    );
     Promise.all([
       fetch("https://api.github.com/repos/VMRcompany/VMcraftPE/releases?per_page=100").then(function (res) { return res.ok ? res.json() : []; }).catch(function () { return []; }),
-      fetch("/data/pe-releases.json?v=20261123a").then(function (res) { return res.ok ? res.json() : []; }).catch(function () { return []; })
+      fetch("/data/pe-releases.json?v=20261212a").then(function (res) { return res.ok ? res.json() : []; }).catch(function () { return []; })
     ]).then(function (lists) {
       var map = {};
       lists[1].concat(lists[0]).forEach(function (rel) {
-        if (!rel || rel.draft || !apkOf(rel)) return;
+        if (!rel || rel.draft) return;
+        var asset = isWin ? winOf(rel) : apkOf(rel);
+        if (!asset) return;
         map[rel.tag_name || rel.name] = rel;
       });
       var items = Object.keys(map).map(function (key) { return map[key]; }).sort(newer);
@@ -238,10 +296,10 @@
         return;
       }
       box.outerHTML = items.map(function (rel, index) {
-        var apk = apkOf(rel);
+        var file = isWin ? winOf(rel) : apkOf(rel);
         var when = rel.published_at ? new Date(rel.published_at).toLocaleDateString("ru-RU", { year: "numeric", month: "long", day: "numeric" }) : "";
-        var size = apk.size ? (apk.size / (1024 * 1024)).toFixed(1).replace(".", ",") + " МБ" : "";
-        return '<article class="op-ver"><div><h3>VMcraftPE ' + esc(rel.name || rel.tag_name) + (index === 0 ? '<span class="op-badge">Актуальная</span>' : "") + "</h3><p>" + esc([when, size].filter(Boolean).join(" · ")) + "</p><p>" + esc(rel.body || "") + '</p></div><a class="op-btn op-btn-green" href="' + esc(apk.browser_download_url) + '">Скачать</a></article>';
+        var size = file.size ? (file.size / (1024 * 1024)).toFixed(1).replace(".", ",") + " МБ" : "";
+        return '<article class="op-ver"><div><h3>VMcraftPE ' + esc(rel.name || rel.tag_name) + (index === 0 ? '<span class="op-badge">Актуальная</span>' : "") + "</h3><p>" + esc([when, size, file.name].filter(Boolean).join(" · ")) + "</p><p>" + esc(rel.body || "") + '</p></div><a class="op-btn op-btn-green" href="' + esc(file.browser_download_url) + '">' + (isWin ? "Скачать установщик" : "Скачать APK") + "</a></article>";
       }).join("");
     });
   }
@@ -259,10 +317,10 @@
         }
       }
     } catch (e) {}
-    catalogWait = fetch(API + "/api/packages/?type=mod&type=game&type=txp&sort=score&order=desc").then(function (res) {
-      if (!res.ok) throw new Error("catalog");
-      return res.json();
-    }).then(function (data) {
+    catalogWait = fetchJson([
+      API + "/api/packages/?type=mod&type=game&type=txp&sort=score&order=desc",
+      API_FALLBACK + "/api/packages/?type=mod&type=game&type=txp&sort=score&order=desc"
+    ]).then(function (data) {
       catalog = Array.isArray(data) ? data : [];
       try { sessionStorage.setItem("vmpe-cdb-v1", JSON.stringify({ at: Date.now(), items: catalog })); } catch (e) {}
       return catalog;
@@ -341,18 +399,18 @@
     });
   }
 
-  function packageUrl(author, name) {
-    return API + "/api/packages/" + encodeURIComponent(author) + "/" + encodeURIComponent(name);
+  function packageUrl(author, name, host) {
+    return (host || API) + "/api/packages/" + encodeURIComponent(author) + "/" + encodeURIComponent(name);
   }
 
   function renderPackage(author, name) {
     document.title = author + "/" + name + " — Старая (альфа) VMcraftPE";
     shell("store", '<section class="op-section"><div class="op-wrap"><p class="op-status">Загрузка пакета…</p></div></section>');
     Promise.all([
-      fetch(packageUrl(author, name) + "/").then(function (res) { if (!res.ok) throw new Error("missing"); return res.json(); }),
-      fetch(packageUrl(author, name) + "/screenshots/").then(function (res) { return res.ok ? res.json() : []; }).catch(function () { return []; }),
-      fetch(packageUrl(author, name) + "/reviews/").then(function (res) { return res.ok ? res.json() : []; }).catch(function () { return []; }),
-      fetch(packageUrl(author, name) + "/dependencies/").then(function (res) { return res.ok ? res.json() : null; }).catch(function () { return null; })
+      fetchJson([packageUrl(author, name, API) + "/", packageUrl(author, name, API_FALLBACK) + "/"]),
+      fetchJson([packageUrl(author, name, API) + "/screenshots/", packageUrl(author, name, API_FALLBACK) + "/screenshots/"]).catch(function () { return []; }),
+      fetchJson([packageUrl(author, name, API) + "/reviews/", packageUrl(author, name, API_FALLBACK) + "/reviews/"]).catch(function () { return []; }),
+      fetchJson([packageUrl(author, name, API) + "/dependencies/", packageUrl(author, name, API_FALLBACK) + "/dependencies/"]).catch(function () { return null; })
     ]).then(function (result) {
       var pkg = result[0];
       var screens = Array.isArray(result[1]) && result[1].length ? result[1] : (pkg.screenshots || []);
@@ -360,6 +418,7 @@
       var deps = result[3];
       if (!screens.length && pkg.thumbnail) screens = [{ url: pkg.thumbnail, title: pkg.title }];
       var download = API + "/packages/" + encodeURIComponent(pkg.author || author) + "/" + encodeURIComponent(pkg.name || name) + "/download/";
+      if (!pkg.title && !pkg.name) throw new Error("missing");
       var side = "<p><span class=\"op-type\">" + esc(typeLabel(pkg.type)) + "</span></p><h2>" + esc(pkg.title || name) + "</h2><p>" + esc(pkg.author || author) + " / " + esc(pkg.name || name) + "</p>";
       if (pkg.license) side += "<p>Лицензия: " + esc(pkg.license) + "</p>";
       if (pkg.media_license) side += "<p>Лицензия медиа: " + esc(pkg.media_license) + "</p>";
@@ -432,7 +491,9 @@
   function render() {
     var page = route();
     if (page.name === "home") renderHome();
-    else if (page.name === "downloads") renderDownloads();
+    else if (page.name === "download-hub") renderDownloadHub();
+    else if (page.name === "download-android") renderPlatformDownloads("android");
+    else if (page.name === "download-windows") renderPlatformDownloads("windows");
     else if (page.name === "store") renderStore();
     else if (page.name === "package") renderPackage(page.author, page.pkg);
     else shell("home", '<section class="op-section"><div class="op-wrap"><h2>Страница не найдена</h2><p><a href="/old-pe/">На главную альфы</a></p></div></section>');
@@ -444,7 +505,7 @@
     var url;
     try { url = new URL(link.href, location.origin); } catch (e) { return; }
     if (url.origin !== location.origin || url.pathname.indexOf("/old-pe") !== 0) return;
-    if (/\.apk$/i.test(url.pathname)) return;
+    if (/\.(apk|exe)$/i.test(url.pathname)) return;
     event.preventDefault();
     go(url.pathname + url.search + url.hash);
   });
