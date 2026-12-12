@@ -194,7 +194,7 @@
         '<div class="op-actions"><a class="op-btn op-btn-blue" href="/old-pe/#features">Узнать больше</a><a class="op-btn op-btn-green" href="/old-pe/download-versions/">Скачать</a></div>' +
         '<div class="op-platform-row">' +
           '<a class="op-platform-card" href="/old-pe/download-android/"><strong>Скачать для Android</strong><span>APK для телефона и планшета. Сенсорное управление, отдельный пакет app.vmpe.game.</span></a>' +
-          '<a class="op-platform-card" href="/old-pe/download-windows/"><strong>Скачать для Windows</strong><span>Установщик для Windows 7+. Управление клавиатурой и мышью, отдельная программа.</span></a>' +
+          '<a class="op-platform-card" href="/old-pe/download-windows/"><strong>Скачать для Windows</strong><span>Установщик для Windows 7+. Управление клавиатурой и мышью, запуск без прав администратора.</span></a>' +
         "</div>" +
         '<p class="op-news" id="opNews" style="margin-top:22px"><strong>Новости:</strong> сборки Android и Windows собраны на страницах скачивания.</p>' +
       "</div></section>" +
@@ -255,7 +255,7 @@
       '<p class="op-lead" style="margin:0 auto 22px;text-align:center">Выберите платформу. Android и Windows — разные сборки и не конфликтуют друг с другом.</p>' +
       '<div class="op-dl-hub">' +
         '<a href="/old-pe/download-android/"><strong>Скачать для Android</strong><span>APK для телефона. Сенсорное управление. Пакет app.vmpe.game.</span></a>' +
-        '<a href="/old-pe/download-windows/"><strong>Скачать для Windows</strong><span>Установщик для Windows 7+. Клавиатура и мышь. Отдельная программа в Program Files.</span></a>' +
+        '<a href="/old-pe/download-windows/"><strong>Скачать для Windows</strong><span>Установщик для Windows 7+. Клавиатура и мышь. Запуск без прав администратора.</span></a>' +
       "</div></div></section>"
     );
   }
