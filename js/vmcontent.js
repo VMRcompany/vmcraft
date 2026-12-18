@@ -110,9 +110,9 @@
         URL.revokeObjectURL(url);
         var side = Math.min(img.naturalWidth, img.naturalHeight);
         var canvas = document.createElement("canvas");
-        canvas.width = canvas.height = 512;
-        canvas.getContext("2d").drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 512, 512);
-        canvas.toBlob(function (b) { b ? resolve(b) : reject(new Error("canvas")); }, "image/jpeg", 0.88);
+        canvas.width = canvas.height = 256;
+        canvas.getContext("2d").drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 256, 256);
+        canvas.toBlob(function (b) { b ? resolve(b) : reject(new Error("canvas")); }, "image/jpeg", 0.8);
       };
       img.onerror = function () { URL.revokeObjectURL(url); reject({ user: "Не удалось открыть картинку" }); };
       img.src = url;
