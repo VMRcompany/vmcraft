@@ -66,7 +66,7 @@
   }
 
   function mediaUrl(key) {
-    return key && key.indexOf("public/") === 0 ? C.workerUrl.replace(/\/+$/, "") + "/v/" + key : "";
+    return key && key.indexOf("public/") === 0 ? C.workerUrl.replace(/\/+$/, "") + "/v/" + key + "?direct=1" : "";
   }
 
   function videoLink(v) {
@@ -121,12 +121,16 @@
 
   async function uploadLogo(blob) {
     var token = await accessToken(false);
-    var r = await fetch(C.workerUrl.replace(/\/+$/, "") + "/avatar", {
-      method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "image/jpeg" }, body: blob
+    var r = await fetch(C.workerUrl.replace(/\/+$/, "") + "/avatar-url", {
+      method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: JSON.stringify({ ext: "jpg", size: blob.size })
     });
     var text = await r.text();
     if (!r.ok) throw ApiError(r.status, text);
-    return JSON.parse(text).key;
+    var ticket = JSON.parse(text);
+    var put = await fetch(ticket.url, { method: "PUT", headers: { "Content-Type": ticket.contentType }, body: blob });
+    if (!put.ok) throw ApiError(put.status, await put.text());
+    return ticket.key;
   }
 
   function toast(text) {
