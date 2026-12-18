@@ -110,6 +110,7 @@ window.renderVersions = function renderVersions() {
     const latest = index === 0
       ? '<span class="ver-badge">' + t.verLatest + "</span>"
       : "";
+    const beta = rel.prerelease ? '<span class="ver-badge ver-badge-beta">Beta</span>' : "";
     const notes = (rel.body || "").trim();
     const notesHtml = notes
       ? '<p class="ver-notes">' + notes.replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[ch])) + "</p>"
@@ -119,7 +120,7 @@ window.renderVersions = function renderVersions() {
         '<div class="ver-main">' +
           '<img src="images/icon.png" alt="">' +
           "<div>" +
-            '<div class="ver-title"><strong>VMcraft ' + version + "</strong>" + latest + "</div>" +
+            '<div class="ver-title"><strong>VMcraft ' + version + "</strong>" + beta + latest + "</div>" +
             '<div class="ver-meta">' + formatDate(rel.published_at) + (size ? " · " + size : "") + "</div>" +
             notesHtml +
           "</div>" +

@@ -6,7 +6,7 @@
   <link rel="canonical" href="https://vmcraft.mineholde.pro/">
   <meta name="robots" content="noindex">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="css/style.css?v=20261020f">
+  <link rel="stylesheet" href="css/style.css?v=20261218d">
   <script>
     (function () {
       try {
@@ -21,6 +21,10 @@
   <script>
     (function () {
       var path = location.pathname;
+      if (path.indexOf("/vmcontent/") === 0 && path.length > "/vmcontent/".length) {
+        location.replace("/vmcontent/?route=" + encodeURIComponent(path.slice("/vmcontent/".length) + location.search));
+        return;
+      }
       if (path === "/old-pe" || path.indexOf("/old-pe/") === 0) {
         document.documentElement.classList.add("oldpe-boot");
       }

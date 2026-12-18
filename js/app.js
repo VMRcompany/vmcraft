@@ -443,7 +443,8 @@ async function fromGithubReleasesList() {
     if (!apk || !apk.browser_download_url) return;
     best = newerRelease(best, {
       versionName: rel.tag_name || rel.name || "",
-      apkUrl: apk.browser_download_url
+      apkUrl: apk.browser_download_url,
+      beta: !!rel.prerelease
     });
   });
   return best;
@@ -472,7 +473,7 @@ async function fetchLatest() {
 }
 
 function applyLatest(data) {
-  const version = data.versionName || FALLBACK.versionName;
+  const version = (data.versionName || FALLBACK.versionName) + (data.beta ? " Beta" : "");
   const apkUrl = data.apkUrl || FALLBACK.apkUrl;
   document.querySelectorAll("[data-version]").forEach((el) => {
     el.textContent = version;
