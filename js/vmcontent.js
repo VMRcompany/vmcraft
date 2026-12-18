@@ -845,7 +845,7 @@
       var span = node.querySelector('[data-act="comments"] span');
       if (span) span.textContent = count(v.comments_count);
     }
-    rest("GET", "/rest/v1/comments?select=" + COMMENT_FIELDS + "&video_id=eq." + v.id + "&order=created_at.desc&limit=200")
+    rest("GET", "/rest/v1/comments?select=" + COMMENT_FIELDS + "&video_id=eq." + v.id + "&order=created_at.desc&limit=25")
       .then(function (rows) { items = rows; paint(); })
       .catch(function (e) { list.innerHTML = '<p class="vmc-muted">' + esc(errText(e)) + "</p>"; });
     document.getElementById("vmcCommentForm").onsubmit = function (e) {
@@ -880,7 +880,7 @@
         return;
       }
       var mine = session && ch.id === session.user_id;
-      var list = await videos("&author_id=eq." + ch.id + "&order=created_at.desc&limit=200");
+      var list = await videos("&author_id=eq." + ch.id + "&order=created_at.desc&limit=12");
       var subscribed = false;
       if (session && !mine) {
         var s = await rest("GET", "/rest/v1/subscriptions?select=channel_id&subscriber_id=eq." + session.user_id + "&channel_id=eq." + ch.id);
@@ -1007,7 +1007,7 @@
         if (mode === "channels") {
           var pat = enc("*" + likeSafe(text.replace(/^@/, "")) + "*");
           var chans = await rest("GET", "/rest/v1/profiles?select=" + CHANNEL_FIELDS + "&banned=eq.false&or=(username.ilike." + pat +
-            ",display_name.ilike." + pat + ")&order=verified.desc,subscribers_count.desc&limit=50");
+            ",display_name.ilike." + pat + ")&order=verified.desc,subscribers_count.desc&limit=12");
           if (my !== seq) return;
           results.innerHTML = chans.length ? '<div class="vmc-channels">' + chans.map(function (c) {
             return '<a class="vmc-chan" data-link href="/vmcontent/' + esc(c.username) + '">' + avatar(c) +
@@ -1015,7 +1015,7 @@
           }).join("") + "</div>" : '<p class="vmc-muted">Каналы не найдены</p>';
         } else {
           var filter = modId ? "&mod_id=eq." + enc(modId) : "&mod_title=ilike." + enc("*" + likeSafe(text) + "*");
-          var vids = await videos("&status=eq.approved" + filter + "&order=likes_count.desc,created_at.desc&limit=60");
+          var vids = await videos("&status=eq.approved" + filter + "&order=likes_count.desc,created_at.desc&limit=12");
           if (my !== seq) return;
           results.innerHTML = vids.length ? '<div class="vmc-grid">' + vids.map(gridItem).join("") + "</div>" : '<p class="vmc-muted">На этот мод пока нет обзоров</p>';
           results.querySelectorAll("[data-vid]").forEach(function (el) {
