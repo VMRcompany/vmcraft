@@ -817,6 +817,12 @@
       '<button type="submit" class="btn btn-play">Отправить</button></form>');
     var list = document.getElementById("vmcComments");
     var items = [];
+    var C_PAGE = 25, cLoaded = 0, cMore = false;
+    function loadComments() {
+      return rest("GET", "/rest/v1/comments?select=" + COMMENT_FIELDS + "&video_id=eq." + v.id +
+        "&order=created_at.desc&limit=" + C_PAGE + "&offset=" + cLoaded)
+        .then(function (rows) { cLoaded += rows.length; cMore = rows.length === C_PAGE; items = items.concat(rows); paint(); });
+    }
     function paint() {
       if (!items.length) { list.innerHTML = '<p class="vmc-muted">Комментариев пока нет</p>'; return; }
       list.innerHTML = items.map(function (c, i) {
@@ -825,7 +831,13 @@
           '<a data-link href="/vmcontent/' + esc(c.author ? c.author.username : "") + '">' + channelName(c.author) + "</a><small>" + esc(ago(c.created_at)) + "</small>" +
           (mine ? '<button type="button" class="vmc-link" data-del="' + i + '">удалить</button>' : "") +
           "</div><p>" + esc(c.body) + "</p></div></div>";
-      }).join("");
+      }).join("") + (cMore ? '<button type="button" class="btn btn-ghost vmc-more" id="vmcCMore">Показать ещё</button>' : "");
+      var more = document.getElementById("vmcCMore");
+      if (more) more.onclick = function () {
+        more.disabled = true;
+        more.textContent = "Загрузка…";
+        loadComments().catch(function (e) { toast(errText(e)); more.disabled = false; more.textContent = "Показать ещё"; });
+      };
       list.querySelectorAll("[data-del]").forEach(function (b) {
         b.onclick = async function () {
           var c = items[+b.getAttribute("data-del")];
@@ -845,8 +857,7 @@
       var span = node.querySelector('[data-act="comments"] span');
       if (span) span.textContent = count(v.comments_count);
     }
-    rest("GET", "/rest/v1/comments?select=" + COMMENT_FIELDS + "&video_id=eq." + v.id + "&order=created_at.desc&limit=25")
-      .then(function (rows) { items = rows; paint(); })
+    loadComments()
       .catch(function (e) { list.innerHTML = '<p class="vmc-muted">' + esc(errText(e)) + "</p>"; });
     document.getElementById("vmcCommentForm").onsubmit = function (e) {
       e.preventDefault();
@@ -880,7 +891,12 @@
         return;
       }
       var mine = session && ch.id === session.user_id;
-      var list = await videos("&author_id=eq." + ch.id + "&order=created_at.desc&limit=12");
+      var CH_PAGE = 12;
+      var chQuery = function (offset) {
+        return videos("&author_id=eq." + ch.id + "&order=created_at.desc&limit=" + CH_PAGE + "&offset=" + offset);
+      };
+      var list = await chQuery(0);
+      var loaded = list.length;
       var subscribed = false;
       if (session && !mine) {
         var s = await rest("GET", "/rest/v1/subscriptions?select=channel_id&subscriber_id=eq." + session.user_id + "&channel_id=eq." + ch.id);
@@ -898,24 +914,45 @@
           ? '<button type="button" class="btn btn-ghost" id="vmcEdit">Изменить канал</button><button type="button" class="btn btn-ghost" id="vmcSignOut">Выйти</button><button type="button" class="btn btn-ghost vmc-danger" id="vmcDelete">Удалить канал</button>'
           : '<button type="button" class="btn ' + (subscribed ? "btn-ghost" : "btn-play") + '" id="vmcSub">' + (subscribed ? "Вы подписаны" : "Подписаться") + "</button>") +
         '<button type="button" class="btn btn-ghost" id="vmcShareCh">Поделиться</button></div></div></header>' +
-        '<div class="vmc-grid" id="vmcGrid"></div></div>';
+        '<div class="vmc-grid" id="vmcGrid"></div>' +
+        '<div class="vmc-more-wrap"><button type="button" class="btn btn-ghost" id="vmcMore" hidden>Показать ещё</button></div></div>';
       var grid = document.getElementById("vmcGrid");
-      var visible = list.filter(function (v) { return mine || v.status === "approved"; });
-      grid.innerHTML = visible.length ? visible.map(gridItem).join("") : '<p class="vmc-muted">Здесь пока нет обзоров</p>';
-      grid.querySelectorAll("[data-vid]").forEach(function (el) {
+      var moreBtn = document.getElementById("vmcMore");
+      var keep = function (v) { return mine || v.status === "approved"; };
+      var visible = list.filter(keep);
+      var renderGrid = function () {
+        grid.innerHTML = visible.length ? visible.map(gridItem).join("") : '<p class="vmc-muted">Здесь пока нет обзоров</p>';
+        bindGrid();
+      };
+      moreBtn.hidden = list.length < CH_PAGE;
+      moreBtn.onclick = async function () {
+        moreBtn.disabled = true;
+        moreBtn.textContent = "Загрузка…";
+        try {
+          var next = await chQuery(loaded);
+          loaded += next.length;
+          visible = visible.concat(next.filter(keep));
+          renderGrid();
+          moreBtn.hidden = next.length < CH_PAGE;
+        } catch (e) { toast(errText(e)); }
+        moreBtn.disabled = false;
+        moreBtn.textContent = "Показать ещё";
+      };
+      var bindGrid = function () { grid.querySelectorAll("[data-vid]").forEach(function (el) {
         el.onclick = function () {
           var v = visible[+el.getAttribute("data-vid")];
           if (v.status === "approved") { go(videoLink(v)); return; }
           var msg = v.status === "rejected"
             ? "Обзор не прошёл проверку.<br><br>Причина: " + esc(v.reject_reason || "нарушение правил") + "<br><br>Исправь видео и загрузи его заново."
             : v.status === "hidden" ? "Обзор скрыт из-за жалоб и ждёт ручной проверки."
-            : "Обзор проверяется ботом. Обычно это 10–30 минут, длинные видео — дольше.";
+            : "Обзор проверяется ботом. Обычно это 1–3 минуты.";
           openModal("<h2>" + esc(v.mod_title) + '</h2><p class="vmc-muted">' + msg + '</p><button type="button" class="btn btn-ghost vmc-danger" id="vmcDelV">Удалить</button>');
           document.getElementById("vmcDelV").onclick = async function () {
             try { await rest("DELETE", "/rest/v1/videos?id=eq." + v.id); closeModal(); route(); } catch (e) { toast(errText(e)); }
           };
         };
-      });
+      }); };
+      renderGrid();
       document.getElementById("vmcShareCh").onclick = function () {
         var url = SITE + "/vmcontent/" + ch.username;
         if (navigator.share) navigator.share({ title: ch.display_name, url: url }).catch(function () {});

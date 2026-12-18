@@ -332,3 +332,8 @@ html.vmc-modal-open { overflow: hidden; }
 .vmc-trim input[type=range] { width: 100%; accent-color: #4fa3ff; }
 
 .vmc-signin-big { margin-top: 14px; width: 100%; justify-content: center; padding: 12px 16px; font-size: 16px; }
+
+.vmc-more-wrap { display: flex; justify-content: center; margin: 18px 0 8px; }
+.vmc-more-wrap [hidden] { display: none; }
+.vmc-more { display: block; margin: 10px auto 0; }
+
