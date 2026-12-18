@@ -1,5 +1,20 @@
 [
   {
+    "tag_name": "0.1.55",
+    "name": "VMcraft 0.1.55",
+    "published_at": "2026-12-18T22:30:00Z",
+    "body": "VMcraft 0.1.55",
+    "draft": false,
+    "prerelease": false,
+    "assets": [
+      {
+        "name": "VMcraft-0.1.55-release.apk",
+        "size": 146345173,
+        "browser_download_url": "https://github.com/VMRcompany/vmcraft-updates/releases/download/0.1.55/VMcraft-0.1.55-release.apk"
+      }
+    ]
+  },
+  {
     "tag_name": "0.1.54",
     "name": "VMcraft 0.1.54",
     "published_at": "2026-12-18T22:20:00Z",
