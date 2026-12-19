@@ -69,8 +69,31 @@
     return (bytes / 1048576).toFixed(1) + " МБ";
   }
 
+  var mediaLinks = {};
+  var mediaUntil = 0;
   function mediaUrl(key) {
-    return key && key.indexOf("public/") === 0 ? C.workerUrl.replace(/\/+$/, "") + "/v/" + key + "?direct=1" : "";
+    if (!key || key.indexOf("public/") !== 0) return "";
+    if (mediaLinks[key] && Date.now() < mediaUntil) return mediaLinks[key];
+    return C.workerUrl.replace(/\/+$/, "") + "/v/" + key + "?direct=1";
+  }
+  async function warmMedia(keys) {
+    var need = [];
+    (keys || []).forEach(function (k) {
+      if (k && k.indexOf("public/") === 0 && need.indexOf(k) < 0 && !(mediaLinks[k] && Date.now() < mediaUntil)) need.push(k);
+    });
+    if (!need.length) return;
+    try {
+      var r = await fetch(C.workerUrl.replace(/\/+$/, "") + "/sign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ keys: need })
+      });
+      if (!r.ok) return;
+      var data = await r.json();
+      if (!data || !data.urls) return;
+      Object.keys(data.urls).forEach(function (k) { mediaLinks[k] = data.urls[k]; });
+      mediaUntil = Date.now() + 5 * 60 * 60 * 1000;
+    } catch (e) {}
   }
 
   function videoLink(v) {
@@ -309,33 +332,12 @@
   async function rawFetch(method, path, body, token, headers) {
     var h = Object.assign({ apikey: C.anonKey, Authorization: "Bearer " + (token || C.anonKey), Accept: "application/json" }, headers || {});
     if (body !== undefined) h["Content-Type"] = "application/json";
-    var direct = C.supabaseUrl.replace(/\/+$/, "");
-    var spare = C.workerUrl.replace(/\/+$/, "") + "/sb";
-    async function once(base) {
-      var r = await fetch(base + path, {
-        method: method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined
-      });
-      var text = await r.text();
-      if (!r.ok) throw ApiError(r.status, text);
-      return text ? JSON.parse(text) : null;
-    }
-    if (method !== "GET") {
-      try { return await once(direct); }
-      catch (e) {
-        if (e && e.status) throw e;
-        return await once(spare);
-      }
-    }
-    var spareLater = new Promise(function (resolve, reject) {
-      setTimeout(function () { once(spare).then(resolve, reject); }, 700);
+    var r = await fetch(C.supabaseUrl.replace(/\/+$/, "") + path, {
+      method: method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined
     });
-    try {
-      return await Promise.any([once(direct), spareLater]);
-    } catch (e) {
-      var first = e && e.errors && e.errors[0];
-      if (first && first.status) throw first;
-      throw first || e;
-    }
+    var text = await r.text();
+    if (!r.ok) throw ApiError(r.status, text);
+    return text ? JSON.parse(text) : null;
   }
 
   async function accessToken(force) {
@@ -369,6 +371,12 @@
 
   async function videos(filter) {
     var list = await rest("GET", "/rest/v1/videos?select=" + VIDEO_FIELDS + filter);
+    var keys = [];
+    list.forEach(function (v) {
+      keys.push(v.thumb_key, v.storage_key);
+      if (v.author) keys.push(v.author.avatar_key);
+    });
+    await warmMedia(keys);
     if (session && list.length) {
       var liked = await rest("GET", "/rest/v1/likes?select=video_id&user_id=eq." + session.user_id +
         "&video_id=in.(" + list.map(function (v) { return v.id; }).join(",") + ")");
@@ -397,6 +405,7 @@
   async function loadMyChannel() {
     if (!session) { myChannel = null; myChannelLoaded = true; renderAccount(); return null; }
     var rows = await rest("GET", "/rest/v1/profiles?select=" + CHANNEL_FIELDS + "&id=eq." + session.user_id);
+    if (rows[0]) await warmMedia([rows[0].avatar_key]);
     myChannel = rows[0] || null;
     myChannelLoaded = true;
     renderAccount();
@@ -1075,7 +1084,13 @@
       return rest("GET", "/rest/v1/comments?select=" + COMMENT_FIELDS + ",last:replies(" + COMMENT_FIELDS + ")" +
         "&video_id=eq." + v.id + "&parent_id=is.null&last.order=created_at.desc&last.limit=1" +
         "&order=created_at.desc&limit=" + C_PAGE + "&offset=" + cLoaded)
-        .then(function (rows) {
+        .then(async function (rows) {
+          var keys = [];
+          rows.forEach(function (c) {
+            if (c.author && c.author.channel) keys.push(c.author.channel.avatar_key);
+            (c.last || []).forEach(function (r) { if (r.author && r.author.channel) keys.push(r.author.channel.avatar_key); });
+          });
+          await warmMedia(keys);
           cLoaded += rows.length;
           cMore = rows.length === C_PAGE;
           rows.forEach(function (c) { if (!byId[c.id]) { items.push(c); remember(c); } });
@@ -1121,7 +1136,10 @@
       c.loading = true;
       paint();
       rest("GET", "/rest/v1/comments?select=" + COMMENT_FIELDS + "&parent_id=eq." + c.id + "&order=created_at.asc&limit=200")
-        .then(function (rows) {
+        .then(async function (rows) {
+          var keys = [];
+          rows.forEach(function (r) { if (r.author && r.author.channel) keys.push(r.author.channel.avatar_key); });
+          await warmMedia(keys);
           c.replies = rows;
           c.replies_count = Math.max(c.replies_count || 0, rows.length);
           c.expanded = true;
@@ -1238,6 +1256,7 @@
     try {
       var rows = await rest("GET", "/rest/v1/profiles?select=" + CHANNEL_FIELDS + "&username=eq." + enc(username.toLowerCase()));
       var ch = rows[0];
+      if (ch) await warmMedia([ch.avatar_key]);
       if (!ch) {
         main.innerHTML = '<div class="vmc-empty"><h2>Канал не найден</h2><p>@' + esc(username) + ' не существует или удалён.</p><a class="btn btn-play" data-link href="/vmcontent/search">Найти канал</a></div>';
         return;
@@ -1408,6 +1427,7 @@
           var chans = await rest("GET", "/rest/v1/profiles?select=" + CHANNEL_FIELDS + "&banned=eq.false&or=(username.ilike." + pat +
             ",display_name.ilike." + pat + ")&order=verified.desc,subscribers_count.desc&limit=12");
           if (my !== seq) return;
+          await warmMedia(chans.map(function (c) { return c.avatar_key; }));
           results.innerHTML = chans.length ? '<div class="vmc-channels">' + chans.map(function (c) {
             return '<a class="vmc-chan" data-link href="/vmcontent/' + esc(c.username) + '">' + avatar(c) +
               "<span><b>" + channelName(c) + "</b><small>@" + esc(c.username) + " · " + count(c.subscribers_count) + " подписчиков · " + count(c.videos_count) + " обзоров</small></span></a>";
