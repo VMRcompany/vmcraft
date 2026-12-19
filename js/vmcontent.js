@@ -309,12 +309,29 @@
   async function rawFetch(method, path, body, token, headers) {
     var h = Object.assign({ apikey: C.anonKey, Authorization: "Bearer " + (token || C.anonKey), Accept: "application/json" }, headers || {});
     if (body !== undefined) h["Content-Type"] = "application/json";
-    var r = await fetch(C.supabaseUrl.replace(/\/+$/, "") + path, {
-      method: method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined
-    });
-    var text = await r.text();
-    if (!r.ok) throw ApiError(r.status, text);
-    return text ? JSON.parse(text) : null;
+    var bases = [C.supabaseUrl.replace(/\/+$/, ""), C.workerUrl.replace(/\/+$/, "") + "/sb"];
+    var last = null;
+    for (var i = 0; i < bases.length; i++) {
+      for (var attempt = 0; attempt < (i === 0 ? 3 : 1); attempt++) {
+        try {
+          var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+          var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, i === 0 ? 12000 : 25000) : null;
+          var r = await fetch(bases[i] + path, {
+            method: method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined,
+            signal: ctrl ? ctrl.signal : undefined
+          });
+          if (timer) clearTimeout(timer);
+          var text = await r.text();
+          if (!r.ok) throw ApiError(r.status, text);
+          return text ? JSON.parse(text) : null;
+        } catch (e) {
+          if (e && e.status) throw e;
+          last = e;
+          await new Promise(function (ok) { setTimeout(ok, 300 * (attempt + 1)); });
+        }
+      }
+    }
+    throw last || new Error("network");
   }
 
   async function accessToken(force) {
@@ -674,7 +691,8 @@
   function itemHtml(v, i) {
     return '<section class="vmc-item" data-index="' + i + '">' +
       '<div class="vmc-player">' +
-      '<video playsinline loop preload="none" poster="' + esc(mediaUrl(v.thumb_key)) + '"></video>' +
+      '<video playsinline loop preload="none" controlslist="nodownload noplaybackrate" disablepictureinpicture poster="' + esc(mediaUrl(v.thumb_key)) + '"></video>' +
+      '<div class="vmc-speed-hint" hidden></div>' +
       '<button type="button" class="vmc-sound" aria-label="Звук">' + (soundOn ? ICON.sound : ICON.muted) + "</button>" +
       '<div class="vmc-info">' +
       '<a class="vmc-author" data-link href="/vmcontent/' + esc(v.author ? v.author.username : "") + '">' + avatar(v.author) + "<b>" + channelName(v.author) + "</b></a>" +
@@ -682,7 +700,7 @@
       '<p class="vmc-desc" data-act="desc">' + (v.description ? shortened(v.description, 70) : views(v.views_count) + " · Подробнее") + "</p>" +
       '<button type="button" class="vmc-install" data-act="install">Установить в VMcraft</button>' +
       "</div>" +
-      '<progress class="vmc-progress" max="1000" value="0"' + ((v.duration_sec || 0) > 60 ? "" : " hidden") + "></progress>" +
+      '<div class="vmc-progress" role="slider" aria-label="Перемотка"><i></i></div>' +
       "</div>" +
       '<div class="vmc-actions">' +
       '<button type="button" class="vmc-act' + (v.liked ? " is-liked" : "") + '" data-act="like">' + ICON.heart + '<span>' + count(v.likes_count) + "</span></button>" +
@@ -690,6 +708,92 @@
       '<button type="button" class="vmc-act" data-act="share">' + ICON.share + "<span>Ссылка</span></button>" +
       '<button type="button" class="vmc-act" data-act="more">' + ICON.more + "</button>" +
       "</div></section>";
+  }
+
+  var HINT_LOCK = "Проведите вверх чтобы закрепить 2X";
+  var HINT_UNLOCK = "Чтобы отменить фиксацию 2x удержите палец на правой стороне экрана и проведите вниз, удержание 3 секунды";
+
+  function bindSpeed(node, video) {
+    var hint = node.querySelector(".vmc-speed-hint");
+    var locked = false;
+    var timer = null;
+    var startX = 0, startY = 0, startAt = 0;
+    var armed = false, moved = false, tracking = false;
+
+    function hintText(text) {
+      hint.textContent = text;
+      hint.hidden = !text;
+    }
+    function reset() {
+      locked = false;
+      video.playbackRate = 1;
+      hintText("");
+    }
+    video.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+    video.addEventListener("emptied", reset);
+    video.addEventListener("click", function (e) {
+      if (video.dataset.hold === "1") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        video.dataset.hold = "";
+      }
+    }, true);
+    node._vmResetSpeed = reset;
+
+    node.querySelector(".vmc-player").addEventListener("pointerdown", function (e) {
+      if (e.target.closest(".vmc-progress, .vmc-sound, .vmc-info, .vmc-actions")) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      var box = node.querySelector(".vmc-player").getBoundingClientRect();
+      if (e.clientX < box.left + box.width * 0.5) return;
+      tracking = true;
+      armed = false;
+      moved = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      startAt = Date.now();
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        if (!tracking || moved) return;
+        armed = true;
+        video.dataset.hold = "1";
+        if (!locked) {
+          video.playbackRate = 2;
+          hintText(HINT_LOCK);
+        } else {
+          hintText(HINT_UNLOCK);
+        }
+      }, 380);
+    });
+    node.querySelector(".vmc-player").addEventListener("pointermove", function (e) {
+      if (!tracking) return;
+      var dx = e.clientX - startX, dy = e.clientY - startY;
+      if (!armed && (Math.abs(dx) > 12 || Math.abs(dy) > 12)) {
+        moved = true;
+        clearTimeout(timer);
+        return;
+      }
+      if (!armed) return;
+      e.preventDefault();
+      var h = node.querySelector(".vmc-player").clientHeight;
+      if (!locked && dy < -h * 0.12) {
+        locked = true;
+        hintText(HINT_UNLOCK);
+      } else if (locked && Date.now() - startAt >= 3000 && dy > h * 0.12) {
+        reset();
+      }
+    }, { passive: false });
+    function end() {
+      clearTimeout(timer);
+      if (armed && !locked) {
+        video.playbackRate = 1;
+        hintText("");
+      }
+      armed = false;
+      tracking = false;
+    }
+    node.querySelector(".vmc-player").addEventListener("pointerup", end);
+    node.querySelector(".vmc-player").addEventListener("pointercancel", end);
+    node.querySelector(".vmc-player").addEventListener("pointerleave", function () { if (!armed) end(); });
   }
 
   function mountFeed(container, opts) {
@@ -749,6 +853,8 @@
         }
         if (idx === i) {
           countView(st.videos[idx]);
+          if (node._vmResetSpeed) node._vmResetSpeed();
+          else video.playbackRate = 1;
           video.muted = !soundOn;
           var p = video.play();
           if (p && p.catch) p.catch(function () {});
@@ -766,12 +872,22 @@
         if (video.paused) video.play().catch(function () {}); else video.pause();
       });
       video.addEventListener("timeupdate", function () {
-        if (!progress.hidden && video.duration) progress.value = Math.round(video.currentTime / video.duration * 1000);
+        if (video.duration) progress.firstChild.style.width = (video.currentTime / video.duration * 100) + "%";
       });
-      progress.addEventListener("click", function (e) {
+      function seekTo(clientX) {
         var r = progress.getBoundingClientRect();
-        if (video.duration) video.currentTime = (e.clientX - r.left) / r.width * video.duration;
+        if (video.duration) video.currentTime = Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * video.duration;
+      }
+      progress.addEventListener("pointerdown", function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        progress.setPointerCapture(e.pointerId);
+        seekTo(e.clientX);
       });
+      progress.addEventListener("pointermove", function (e) {
+        if (progress.hasPointerCapture(e.pointerId)) seekTo(e.clientX);
+      });
+      bindSpeed(node, video);
       node.querySelector(".vmc-sound").addEventListener("click", function () {
         soundOn = !soundOn;
         container.querySelectorAll("video").forEach(function (x) { x.muted = !soundOn; });

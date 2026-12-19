@@ -131,7 +131,14 @@ html.vmc-modal-open { overflow: hidden; }
   overflow: hidden;
   box-shadow: 0 0 0 1px #1c1c22;
 }
-.vmc-player video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; cursor: pointer; }
+.vmc-player video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; cursor: pointer; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.vmc-speed-hint {
+  position: absolute; top: 52px; left: 16px; right: 16px; z-index: 3;
+  margin: 0 auto; width: fit-content; max-width: calc(100% - 32px);
+  padding: 6px 10px; border-radius: 8px; background: rgba(0,0,0,.6);
+  color: #fff; font-family: "Mojangels Big", "Minecraft Ten", sans-serif; font-size: 12px;
+  text-align: center; pointer-events: none;
+}
 .vmc-sound {
   position: absolute; top: 12px; right: 12px;
   width: 40px; height: 40px; border-radius: 50%; border: 0;
@@ -167,12 +174,16 @@ html.vmc-modal-open { overflow: hidden; }
   background: #fff; color: #111; font: inherit; font-weight: 700; font-size: 15px; cursor: pointer;
 }
 .vmc-progress {
-  position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 4px;
-  appearance: none; border: 0; background: rgba(255, 255, 255, 0.25); cursor: pointer;
+  position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 18px;
+  background: transparent; cursor: pointer; z-index: 4; touch-action: none;
 }
-.vmc-progress::-webkit-progress-bar { background: rgba(255, 255, 255, 0.25); }
-.vmc-progress::-webkit-progress-value { background: #fff; }
-.vmc-progress::-moz-progress-bar { background: #fff; }
+.vmc-progress::before {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px;
+  background: rgba(255, 255, 255, 0.28);
+}
+.vmc-progress i {
+  position: absolute; left: 0; bottom: 0; height: 4px; width: 0; background: #fff; display: block;
+}
 
 .vmc-actions { display: flex; flex-direction: column; gap: 14px; align-self: flex-end; padding-bottom: 90px; }
 .vmc-act {
