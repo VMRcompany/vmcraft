@@ -309,27 +309,33 @@
   async function rawFetch(method, path, body, token, headers) {
     var h = Object.assign({ apikey: C.anonKey, Authorization: "Bearer " + (token || C.anonKey), Accept: "application/json" }, headers || {});
     if (body !== undefined) h["Content-Type"] = "application/json";
-    var bases = [C.supabaseUrl.replace(/\/+$/, ""), C.workerUrl.replace(/\/+$/, "") + "/sb"];
-    var last = null;
-    for (var i = 0; i < bases.length; i++) {
-      for (var attempt = 0; attempt < 2; attempt++) {
-        try {
-          var r = await fetch(bases[i] + path, {
-            method: method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined
-          });
-          var text = await r.text();
-          if (!r.ok) {
-            if (i === 1 && (r.status === 404 || r.status === 503)) throw last || new Error("network");
-            throw ApiError(r.status, text);
-          }
-          return text ? JSON.parse(text) : null;
-        } catch (e) {
-          if (e && e.status) throw e;
-          last = e;
-        }
+    var direct = C.supabaseUrl.replace(/\/+$/, "");
+    var spare = C.workerUrl.replace(/\/+$/, "") + "/sb";
+    async function once(base) {
+      var r = await fetch(base + path, {
+        method: method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined
+      });
+      var text = await r.text();
+      if (!r.ok) throw ApiError(r.status, text);
+      return text ? JSON.parse(text) : null;
+    }
+    if (method !== "GET") {
+      try { return await once(direct); }
+      catch (e) {
+        if (e && e.status) throw e;
+        return await once(spare);
       }
     }
-    throw last || new Error("network");
+    var spareLater = new Promise(function (resolve, reject) {
+      setTimeout(function () { once(spare).then(resolve, reject); }, 700);
+    });
+    try {
+      return await Promise.any([once(direct), spareLater]);
+    } catch (e) {
+      var first = e && e.errors && e.errors[0];
+      if (first && first.status) throw first;
+      throw first || e;
+    }
   }
 
   async function accessToken(force) {
@@ -690,7 +696,7 @@
     return '<section class="vmc-item" data-index="' + i + '">' +
       '<div class="vmc-player">' +
       '<video playsinline loop preload="none" controlslist="nodownload noplaybackrate" disablepictureinpicture poster="' + esc(mediaUrl(v.thumb_key)) + '"></video>' +
-      '<div class="vmc-speed-hint" hidden></div>' +
+      '<button type="button" class="vmc-speed" aria-label="Скорость 2x">2x</button>' +
       '<button type="button" class="vmc-sound" aria-label="Звук">' + (soundOn ? ICON.sound : ICON.muted) + "</button>" +
       '<div class="vmc-info">' +
       '<a class="vmc-author" data-link href="/vmcontent/' + esc(v.author ? v.author.username : "") + '">' + avatar(v.author) + "<b>" + channelName(v.author) + "</b></a>" +
@@ -709,69 +715,19 @@
   }
 
   function bindSpeed(node, video) {
-    var hint = node.querySelector(".vmc-speed-hint");
-    var timer = null;
-    var startX = 0, startY = 0;
-    var armed = false, moved = false, tracking = false;
-
-    function hintText(text) {
-      hint.textContent = text;
-      hint.hidden = !text;
-    }
+    var btn = node.querySelector(".vmc-speed");
     function reset() {
       video.playbackRate = 1;
-      hintText("");
+      btn.classList.remove("is-on");
     }
     video.addEventListener("contextmenu", function (e) { e.preventDefault(); });
-    video.addEventListener("emptied", reset);
-    video.addEventListener("click", function (e) {
-      if (video.dataset.hold === "1") {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        video.dataset.hold = "";
-      }
-    }, true);
     node._vmResetSpeed = reset;
-
-    node.querySelector(".vmc-player").addEventListener("pointerdown", function (e) {
-      if (e.target.closest(".vmc-progress, .vmc-sound, .vmc-info, .vmc-actions")) return;
-      if (e.pointerType === "mouse" && e.button !== 0) return;
-      var box = node.querySelector(".vmc-player").getBoundingClientRect();
-      if (e.clientX < box.left + box.width * 0.5) return;
-      tracking = true;
-      armed = false;
-      moved = false;
-      startX = e.clientX;
-      startY = e.clientY;
-      clearTimeout(timer);
-      timer = setTimeout(function () {
-        if (!tracking || moved) return;
-        armed = true;
-        video.dataset.hold = "1";
-        video.playbackRate = 2;
-        hintText("2x");
-      }, 380);
+    btn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var on = !btn.classList.contains("is-on");
+      video.playbackRate = on ? 2 : 1;
+      btn.classList.toggle("is-on", on);
     });
-    node.querySelector(".vmc-player").addEventListener("pointermove", function (e) {
-      if (!tracking) return;
-      var dx = e.clientX - startX, dy = e.clientY - startY;
-      if (!armed && (Math.abs(dx) > 12 || Math.abs(dy) > 12)) {
-        moved = true;
-        clearTimeout(timer);
-        return;
-      }
-      if (!armed) return;
-      e.preventDefault();
-    }, { passive: false });
-    function end() {
-      clearTimeout(timer);
-      if (armed) reset();
-      armed = false;
-      tracking = false;
-    }
-    node.querySelector(".vmc-player").addEventListener("pointerup", end);
-    node.querySelector(".vmc-player").addEventListener("pointercancel", end);
-    node.querySelector(".vmc-player").addEventListener("pointerleave", function () { if (!armed) end(); });
   }
 
   function mountFeed(container, opts) {
