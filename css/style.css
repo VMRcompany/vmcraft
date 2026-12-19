@@ -734,6 +734,9 @@ footer {
   width: 111px;
   height: 40px;
 }
+.store-badges img.github-badge {
+  width: 176px;
+}
 
 .versions-page h2 { margin-top: 36px; }
 
