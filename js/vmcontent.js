@@ -11,9 +11,13 @@
   var AUTHOR = "author:profiles(id,username,display_name,avatar_key,verified)";
   var CHANNEL_FIELDS = "id,username,display_name,description,avatar_key,verified,banned,subscribers_count,videos_count";
   var VIDEO_FIELDS = "id,author_id,mod_source,mod_id,mod_slug,mod_title,mod_icon,description,storage_key," +
-    "thumb_key,duration_sec,status,reject_reason,likes_count,comments_count,created_at," +
+    "thumb_key,duration_sec,status,reject_reason,likes_count,comments_count,views_count,created_at," +
   AUTHOR.replace("profiles", "profiles!videos_author_id_fkey");
-  var COMMENT_FIELDS = "id,video_id,author_id,body,created_at," + AUTHOR;
+  var COMMENT_AUTHOR = "author:accounts!comments_author_id_fkey(id,name,picture," +
+    "channel:profiles!profiles_account_fkey(id,username,display_name,avatar_key,verified))";
+  var COMMENT_FIELDS = "id,video_id,author_id,parent_id,body,replies_count,created_at," + COMMENT_AUTHOR;
+  var C_PAGE = 20;
+  var LINK_WARNING = "Вы уверены, что хотите перейти по данной ссылке? Она может быть мошеннической.";
   var MIME_EXT = { "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm", "video/x-matroska": "mkv", "video/3gpp": "3gp" };
   var USERNAME_RE = /^[a-z0-9_]{3,24}$/;
   var REPORT_REASONS = ["Мат или оскорбления", "Видео не про мод", "Страшный или опасный контент", "Спам или реклама"];
@@ -81,6 +85,103 @@
     return String(s).replace(/[*,()"\\%]/g, " ").trim();
   }
 
+  function plural(n, one, few, many) {
+    var m10 = n % 10, m100 = n % 100;
+    if (m10 === 1 && m100 !== 11) return one;
+    if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+    return many;
+  }
+
+  function views(n) {
+    n = n || 0;
+    return count(n) + " " + plural(n, "просмотр", "просмотра", "просмотров");
+  }
+
+  /** Escaped text with links that ask before opening. */
+  function linkify(text) {
+    var re = /\b((?:https?:\/\/|www\.)[^\s<>"']+|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:ru|com|net|org|рф|su|io|me|gg|pro|xyz|info|tk|ly|be|to)(?:\/[^\s<>"']*)?)/gi;
+    var out = "", last = 0, m;
+    text = String(text == null ? "" : text);
+    while ((m = re.exec(text))) {
+      var raw = m[0].replace(/[.,!?;:)]+$/, "");
+      out += esc(text.slice(last, m.index));
+      var href = /^https?:\/\//i.test(raw) ? raw : "https://" + raw;
+      out += '<a class="vmc-ext" href="' + esc(href) + '" rel="noopener nofollow ugc">' + esc(raw) + "</a>";
+      last = m.index + raw.length;
+      re.lastIndex = last;
+    }
+    return out + esc(text.slice(last));
+  }
+
+  function shortText(text, max) {
+    text = String(text || "").replace(/\s+/g, " ").trim();
+    if (text.length <= max) return text;
+    var cut = text.slice(0, max);
+    var sp = cut.lastIndexOf(" ");
+    if (sp > max * 0.6) cut = cut.slice(0, sp);
+    return cut.replace(/[\s.,!?;:—-]+$/, "") + "…";
+  }
+
+  /** The first max characters + "… Далее", or the whole linkified text when it is short. */
+  function shortened(text, max, moreAttr) {
+    text = String(text || "");
+    if (text.length <= max) return linkify(text);
+    var cut = text.slice(0, max);
+    var sp = cut.lastIndexOf(" ");
+    if (sp > max * 0.6) cut = cut.slice(0, sp);
+    return esc(cut.replace(/[\s.,!?;:]+$/, "")) + '… <button type="button" class="vmc-next" ' + (moreAttr || "") + ">Далее</button>";
+  }
+
+  function showImage(url) {
+    if (!url) return;
+    var box = document.createElement("div");
+    box.className = "vmc-fullimg";
+    box.innerHTML = '<img src="' + esc(url) + '" alt="">';
+    box.onclick = function () { box.remove(); };
+    document.body.appendChild(box);
+  }
+
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest("a.vmc-ext");
+    if (!a) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (confirm(LINK_WARNING + "\n\n" + a.getAttribute("href"))) window.open(a.getAttribute("href"), "_blank", "noopener");
+  }, true);
+
+  function deviceId() {
+    var id = null;
+    try { id = localStorage.getItem("vmc-device"); } catch (e) {}
+    if (!id) {
+      id = "web-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+      try { localStorage.setItem("vmc-device", id); } catch (e) {}
+    }
+    return id;
+  }
+
+  function browserName() {
+    var ua = navigator.userAgent;
+    var b = /YaBrowser/.test(ua) ? "Яндекс Браузер" : /Edg\//.test(ua) ? "Edge" : /OPR\/|Opera/.test(ua) ? "Opera"
+      : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Браузер";
+    var os = /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iOS" : /Windows/.test(ua) ? "Windows"
+      : /Mac OS/.test(ua) ? "macOS" : /Linux/.test(ua) ? "Linux" : "";
+    return b + (os ? " на " + os : "") + " (сайт)";
+  }
+
+  /** Comment authors are Google accounts; the channel, when there is one, wins. */
+  function accountName(a) {
+    if (!a) return "Удалённый аккаунт";
+    if (a.channel) return channelName(a.channel);
+    return esc(a.name || "Пользователь");
+  }
+
+  function accountAvatar(a, cls) {
+    if (a && a.channel) return avatar(a.channel, cls);
+    var name = a && a.name ? a.name : "?";
+    if (a && a.picture) return '<span class="vmc-avatar ' + (cls || "") + '"><img src="' + esc(a.picture) + '" alt="" referrerpolicy="no-referrer"></span>';
+    return '<span class="vmc-avatar ' + (cls || "") + '">' + esc(name.charAt(0).toUpperCase()) + "</span>";
+  }
+
   var BADGE = '<svg class="vmc-badge" viewBox="0 0 24 24" aria-label="Подтверждённый канал"><path fill="#2AABEE" d="M12 1.2l2.38 1.91 3.02-.46 1.11 2.84 2.84 1.11-.46 3.02L22.8 12l-1.91 2.38.46 3.02-2.84 1.11-1.11 2.84-3.02-.46L12 22.8l-2.38-1.91-3.02.46-1.11-2.84-2.84-1.11.46-3.02L1.2 12l1.91-2.38-.46-3.02 2.84-1.11 1.11-2.84 3.02.46z"/><path d="m7.8 12.2 2.8 2.8 5.6-5.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
   function channelName(c) {
@@ -142,6 +243,7 @@
 
   function openModal(html, onClose) {
     modalBody.innerHTML = html;
+    modal.classList.remove("is-sheet");
     modal.hidden = false;
     modal.onclose = onClose || null;
     document.documentElement.classList.add("vmc-modal-open");
@@ -170,7 +272,8 @@
       access_token: s.access_token,
       refresh_token: s.refresh_token,
       expires_at: Math.floor(Date.now() / 1000) + (s.expires_in || 3600),
-      user_id: s.user && s.user.id
+      user_id: s.user && s.user.id,
+      email: s.user && s.user.email || (session && session.email) || ""
     };
     try { localStorage.setItem("vmc-session", JSON.stringify(session)); } catch (e) {}
   }
@@ -255,6 +358,21 @@
     return list;
   }
 
+  function myEmail() {
+    if (session && session.email) return session.email;
+    try {
+      var p = session.access_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+      return JSON.parse(decodeURIComponent(escape(atob(p)))).email || "";
+    } catch (e) { return ""; }
+  }
+
+  function registerDevice() {
+    if (!session) return;
+    rest("POST", "/rest/v1/account_devices?on_conflict=user_id,device_id", {
+      user_id: session.user_id, device_id: deviceId(), name: browserName(), platform: "web", last_seen: new Date().toISOString()
+    }, { Prefer: "return=minimal,resolution=merge-duplicates" }).catch(function () {});
+  }
+
   async function loadMyChannel() {
     if (!session) { myChannel = null; myChannelLoaded = true; renderAccount(); return null; }
     var rows = await rest("GET", "/rest/v1/profiles?select=" + CHANNEL_FIELDS + "&id=eq." + session.user_id);
@@ -318,6 +436,7 @@
         var s = await rawFetch("POST", "/auth/v1/token?grant_type=id_token", { provider: "google", id_token: idToken });
         saveSession(s);
         closeModal();
+        registerDevice();
         await loadMyChannel();
         route();
         if (after) after();
@@ -328,6 +447,17 @@
         toast("Не удалось войти: " + (e && e.code ? e.code : errText(e)));
       }
     };
+  }
+
+  /** Signed in with Google → then(). Likes, subscriptions and comments don't need a channel. */
+  async function ensureSignedIn(then) {
+    if (!CONFIGURED) { toast("Сервер VMContent ещё подключается"); return; }
+    if (!session) { signIn(function () { ensureSignedIn(then); }); return; }
+    try {
+      if (!myChannelLoaded) await loadMyChannel();
+    } catch (e) {}
+    if (myChannel && myChannel.banned) { toast("Канал заблокирован за нарушения правил"); return; }
+    then();
   }
 
   /** Signed in + owns a channel → then(). fromPlus offers "Создать канал" first. */
@@ -370,7 +500,7 @@
       '<label class="vmc-label">Username — по нему тебя найдут и откроют ссылку<div class="vmc-at"><span>@</span><input class="search vmc-input" id="vmcUser" maxlength="24" autocapitalize="off" spellcheck="false" placeholder="mir_modov" value="' + esc(current ? current.username : "") + '"></div></label>' +
       '<div class="vmc-status" id="vmcUserStatus"></div>' +
       '<label class="vmc-label">Описание канала<textarea class="search vmc-input vmc-textarea" id="vmcChDesc" maxlength="300" placeholder="О чём твой канал: какие моды обозреваешь">' + esc(current ? current.description : "") + "</textarea></label>" +
-      (creating ? '<label class="vmc-check"><input type="checkbox" id="vmcRules"> Мне есть 7 лет, я принимаю <a href="/privacy.html#vmcontent" target="_blank">правила VMContent</a></label>' : "") +
+      (creating ? '<label class="vmc-check"><input type="checkbox" id="vmcRules"> Мне уже есть 12 лет, я принимаю <a href="/privacy.html#vmcontent" target="_blank">правила VMContent</a></label>' : "") +
       '<div class="vmc-error" id="vmcFormError"></div>' +
       '<button type="button" class="btn btn-play vmc-wide" id="vmcSave">' + (creating ? "Создать канал" : "Сохранить") + "</button>"
     );
@@ -549,7 +679,7 @@
       '<div class="vmc-info">' +
       '<a class="vmc-author" data-link href="/vmcontent/' + esc(v.author ? v.author.username : "") + '">' + avatar(v.author) + "<b>" + channelName(v.author) + "</b></a>" +
       '<button type="button" class="vmc-mod" data-act="mod">' + (v.mod_icon ? '<img src="' + esc(v.mod_icon) + '" alt="">' : "") + "<span>" + esc(v.mod_title) + "</span></button>" +
-      (v.description ? '<p class="vmc-desc" data-act="desc">' + esc(v.description) + "</p>" : "") +
+      '<p class="vmc-desc" data-act="desc">' + (v.description ? shortened(v.description, 70) : views(v.views_count) + " · Подробнее") + "</p>" +
       '<button type="button" class="vmc-install" data-act="install">Установить в VMcraft</button>' +
       "</div>" +
       '<progress class="vmc-progress" max="1000" value="0"' + ((v.duration_sec || 0) > 60 ? "" : " hidden") + "></progress>" +
@@ -618,6 +748,7 @@
           video.load();
         }
         if (idx === i) {
+          countView(st.videos[idx]);
           video.muted = !soundOn;
           var p = video.play();
           if (p && p.catch) p.catch(function () {});
@@ -647,6 +778,7 @@
         container.querySelectorAll(".vmc-sound").forEach(function (b) { b.innerHTML = soundOn ? ICON.sound : ICON.muted; });
       });
       node.addEventListener("click", function (e) {
+        if (e.target.closest(".vmc-author")) sourceVideo = v.id;
         var el = e.target.closest("[data-act]");
         if (!el) return;
         var act = el.getAttribute("data-act");
@@ -655,7 +787,7 @@
         else if (act === "share") share(v);
         else if (act === "more") moreMenu(v, node);
         else if (act === "mod") go("/vmcontent/search?mod=" + enc(v.mod_id) + "&t=" + enc(v.mod_title));
-        else if (act === "desc") el.classList.toggle("is-open");
+        else if (act === "desc") showDescription(v);
         else if (act === "install") installInfo(v);
       });
     }
@@ -694,6 +826,7 @@
   }
 
   function renderFeed() {
+    document.title = "VMContent от VMcraft!";
     main.innerHTML = '<div id="vmcFeed"></div>';
     currentFeed = mountFeed(document.getElementById("vmcFeed"), {
       loader: function (offset) {
@@ -723,7 +856,7 @@
         return;
       }
       if (v.author && v.author.username !== username) history.replaceState(null, "", videoLink(v));
-      document.title = v.mod_title + " — обзор в VMContent";
+      document.title = (shortText(v.description, 60).replace(/[\s.!?;:]+$/, "") || "Видео") + ", обзор на мод " + v.mod_title;
       main.innerHTML = '<div id="vmcFeed"></div>';
       currentFeed = mountFeed(document.getElementById("vmcFeed"), {
         initial: [v],
@@ -739,8 +872,65 @@
 
   // ───────────── actions ─────────────
 
+  var viewed = {};
+  var sourceVideo = null;
+
+  function showDevices() {
+    openModal('<h2>Аккаунт</h2><p class="vmc-muted">Это видишь только ты.</p><p><b>Google:</b> ' + esc(myEmail() || "—") + "</p>" +
+      '<h3 class="vmc-h3">Устройства, где выполнен вход в VMContent</h3><div id="vmcDevList"><p class="vmc-muted">Загрузка…</p></div>');
+    rest("GET", "/rest/v1/account_devices?select=device_id,name,platform,last_seen&user_id=eq." + session.user_id + "&order=last_seen.desc&limit=50")
+      .then(function (rows) {
+        var me = deviceId();
+        var box = document.getElementById("vmcDevList");
+        if (!box) return;
+        box.innerHTML = rows.length ? '<div class="vmc-devices">' + rows.map(function (d) {
+          return '<div class="vmc-device"><b>' + esc(d.name || (d.platform === "android" ? "Телефон" : "Браузер")) + "</b>" +
+            (d.device_id === me ? ' <span class="vmc-tag">это устройство</span>' : "") +
+            "<small>Был в сети: " + esc(ago(d.last_seen)) + (/(мин|ч|дн)$/.test(ago(d.last_seen)) ? " назад" : "") + "</small></div>";
+        }).join("") + "</div>" : '<p class="vmc-muted">Пока нет устройств</p>';
+      })
+      .catch(function (e) { var box = document.getElementById("vmcDevList"); if (box) box.innerHTML = '<p class="vmc-muted">' + esc(errText(e)) + "</p>"; });
+  }
+
+  /** One view per video per page load; the server also keeps one per viewer per day. */
+  function countView(v) {
+    if (!v || viewed[v.id] || v.status !== "approved") return;
+    viewed[v.id] = true;
+    rpc("vm_view", { vid: v.id, device: deviceId() }).catch(function () {});
+  }
+
+  function showDescription(v) {
+    openModal('<div class="vmc-sheet"><h2>Описание</h2>' +
+      '<div class="vmc-sheet-stats"><span><b>' + count(v.views_count) + "</b>" + plural(v.views_count || 0, "просмотр", "просмотра", "просмотров") + "</span>" +
+      "<span><b>" + count(v.likes_count) + "</b>" + plural(v.likes_count || 0, "лайк", "лайка", "лайков") + "</span>" +
+      "<span><b>" + esc(ago(v.created_at)) + "</b>" + (/(мин|ч|дн)$/.test(ago(v.created_at)) ? "назад" : "опубликовано") + "</span></div>" +
+      '<button type="button" class="vmc-mod-row" id="vmcSheetMod">' + (v.mod_icon ? '<img src="' + esc(v.mod_icon) + '" alt="">' : "<span></span>") +
+      "<span><b>" + esc(v.mod_title) + "</b><small>Все обзоры на этот мод</small></span></button>" +
+      (v.description ? '<p class="vmc-sheet-text">' + linkify(v.description) + "</p>" : '<p class="vmc-muted">Автор не добавил описание</p>') +
+      '<a class="vmc-author" data-link href="/vmcontent/' + esc(v.author ? v.author.username : "") + '">' + avatar(v.author) + "<b>" + channelName(v.author) + "</b></a></div>");
+    modal.classList.add("is-sheet");
+    modal.onclose = function () { modal.classList.remove("is-sheet"); };
+    document.getElementById("vmcSheetMod").onclick = function () {
+      closeModal();
+      go("/vmcontent/search?mod=" + enc(v.mod_id) + "&t=" + enc(v.mod_title));
+    };
+  }
+
+  function showStats(v) {
+    openModal('<h2>Статистика</h2><p class="vmc-muted">Загрузка…</p>');
+    rpc("vm_video_stats", { vid: v.id }).then(function (s) {
+      modalBody.innerHTML = "<h2>Статистика · " + esc(v.mod_title) + "</h2>" +
+        '<div class="vmc-statgrid">' +
+        "<div><b>" + count(s.views) + "</b><span>Просмотры</span></div>" +
+        "<div><b>" + count(s.likes) + "</b><span>Лайки</span></div>" +
+        "<div><b>" + count(s.comments) + "</b><span>Комментарии</span></div>" +
+        "<div><b>" + count(s.subscribers) + "</b><span>Подписчиков принесло</span></div></div>" +
+        '<p class="vmc-muted vmc-small">Просмотр считается один раз в день от одного зрителя. «Подписчиков принесло» — сколько людей подписались на канал после этого видео.</p>';
+    }).catch(function (e) { modalBody.innerHTML = '<h2>Статистика</h2><p class="vmc-muted">' + esc(errText(e)) + "</p>"; });
+  }
+
   function toggleLike(v, btn) {
-    if (!session || !myChannel) { ensureChannel(false, function () {}); return; }
+    if (!session) { ensureSignedIn(function () {}); return; }
     var liked = !v.liked;
     v.liked = liked;
     v.likes_count = Math.max(0, (v.likes_count || 0) + (liked ? 1 : -1));
@@ -783,12 +973,13 @@
     var mine = session && v.author_id === session.user_id;
     openModal("<h2>" + esc(v.mod_title) + "</h2>" +
       '<div class="vmc-menu">' +
-      (mine ? '<button type="button" data-m="delete">Удалить обзор</button>'
+      (mine ? '<button type="button" data-m="stats">Статистика</button><button type="button" data-m="delete">Удалить обзор</button>'
             : REPORT_REASONS.map(function (r, i) { return '<button type="button" data-m="r' + i + '">Пожаловаться: ' + esc(r) + "</button>"; }).join("")) +
       "</div>");
     modalBody.querySelectorAll("[data-m]").forEach(function (b) {
       b.onclick = async function () {
         var m = b.getAttribute("data-m");
+        if (m === "stats") { showStats(v); return; }
         if (m === "delete") {
           if (!confirm("Удалить этот обзор навсегда?")) return;
           try {
@@ -800,7 +991,7 @@
           return;
         }
         closeModal();
-        ensureChannel(false, async function () {
+        ensureSignedIn(async function () {
           try {
             await rest("POST", "/rest/v1/reports", { user_id: session.user_id, video_id: v.id, reason: REPORT_REASONS[+m.slice(1)] }, IGNORE_DUP);
             toast("Спасибо! Жалоба отправлена");
@@ -813,68 +1004,179 @@
   function openComments(v, node) {
     openModal('<h2>Комментарии · <span id="vmcCc">' + count(v.comments_count) + "</span></h2>" +
       '<div class="vmc-comments" id="vmcComments"><p class="vmc-muted">Загрузка…</p></div>' +
+      '<div class="vmc-reply-bar" id="vmcReplyBar" hidden><span id="vmcReplyTo"></span><button type="button" class="vmc-link" id="vmcReplyCancel">✕ отменить</button></div>' +
       '<form class="vmc-comment-form" id="vmcCommentForm"><input class="search vmc-input" id="vmcCommentText" maxlength="300" placeholder="Добавь комментарий…" autocomplete="off">' +
       '<button type="submit" class="btn btn-play">Отправить</button></form>');
     var list = document.getElementById("vmcComments");
+    var input = document.getElementById("vmcCommentText");
+    var replyBar = document.getElementById("vmcReplyBar");
     var items = [];
-    var C_PAGE = 25, cLoaded = 0, cMore = false;
-    function loadComments() {
-      return rest("GET", "/rest/v1/comments?select=" + COMMENT_FIELDS + "&video_id=eq." + v.id +
-        "&order=created_at.desc&limit=" + C_PAGE + "&offset=" + cLoaded)
-        .then(function (rows) { cLoaded += rows.length; cMore = rows.length === C_PAGE; items = items.concat(rows); paint(); });
+    var byId = {};
+    var cLoaded = 0, cMore = false;
+    var replyTo = null;
+
+    function remember(c) {
+      byId[c.id] = c;
+      (c.last || []).forEach(function (r) { byId[r.id] = r; });
+      (c.replies || []).forEach(function (r) { byId[r.id] = r; });
     }
+
+    function loadComments() {
+      return rest("GET", "/rest/v1/comments?select=" + COMMENT_FIELDS + ",last:replies(" + COMMENT_FIELDS + ")" +
+        "&video_id=eq." + v.id + "&parent_id=is.null&last.order=created_at.desc&last.limit=1" +
+        "&order=created_at.desc&limit=" + C_PAGE + "&offset=" + cLoaded)
+        .then(function (rows) {
+          cLoaded += rows.length;
+          cMore = rows.length === C_PAGE;
+          rows.forEach(function (c) { if (!byId[c.id]) { items.push(c); remember(c); } });
+          paint();
+        });
+    }
+
+    function row(c, isReply) {
+      var mine = session && c.author_id === session.user_id;
+      return '<div class="vmc-comment' + (isReply ? " is-reply" : "") + '">' +
+        '<button type="button" class="vmc-comment-ava" data-who="' + c.id + '">' + accountAvatar(c.author, "is-small") + "</button><div>" +
+        '<div class="vmc-comment-head"><button type="button" class="vmc-comment-name" data-who="' + c.id + '">' + accountName(c.author) + "</button>" +
+        "<small>" + esc(ago(c.created_at)) + "</small></div>" +
+        "<p>" + linkify(c.body) + "</p>" +
+        '<div class="vmc-comment-acts"><button type="button" class="vmc-link" data-reply="' + c.id + '">Ответить</button>' +
+        (mine ? '<button type="button" class="vmc-link" data-del="' + c.id + '">Удалить</button>'
+              : '<button type="button" class="vmc-link" data-report="' + c.id + '">Пожаловаться</button>') +
+        "</div></div></div>";
+    }
+
     function paint() {
       if (!items.length) { list.innerHTML = '<p class="vmc-muted">Комментариев пока нет</p>'; return; }
-      list.innerHTML = items.map(function (c, i) {
-        var mine = session && c.author_id === session.user_id;
-        return '<div class="vmc-comment">' + avatar(c.author, "is-small") + "<div><div class=\"vmc-comment-head\">" +
-          '<a data-link href="/vmcontent/' + esc(c.author ? c.author.username : "") + '">' + channelName(c.author) + "</a><small>" + esc(ago(c.created_at)) + "</small>" +
-          (mine ? '<button type="button" class="vmc-link" data-del="' + i + '">удалить</button>' : "") +
-          "</div><p>" + esc(c.body) + "</p></div></div>";
-      }).join("") + (cMore ? '<button type="button" class="btn btn-ghost vmc-more" id="vmcCMore">Показать ещё</button>' : "");
-      var more = document.getElementById("vmcCMore");
-      if (more) more.onclick = function () {
-        more.disabled = true;
-        more.textContent = "Загрузка…";
-        loadComments().catch(function (e) { toast(errText(e)); more.disabled = false; more.textContent = "Показать ещё"; });
-      };
-      list.querySelectorAll("[data-del]").forEach(function (b) {
-        b.onclick = async function () {
-          var c = items[+b.getAttribute("data-del")];
-          try {
-            await rest("DELETE", "/rest/v1/comments?id=eq." + c.id);
-            items.splice(items.indexOf(c), 1);
-            v.comments_count = Math.max(0, v.comments_count - 1);
-            update();
-          } catch (e) { toast(errText(e)); }
-        };
-      });
+      list.innerHTML = items.map(function (c) {
+        var html = row(c, false);
+        var n = c.replies_count || 0;
+        if (c.expanded && c.replies) {
+          html += c.replies.map(function (r) { return row(r, true); }).join("");
+          html += '<button type="button" class="vmc-replies-btn" data-hide="' + c.id + '">Скрыть ответы</button>';
+        } else if (c.last && c.last.length) {
+          html += row(c.last[0], true);
+          if (n > 1) html += '<button type="button" class="vmc-replies-btn" data-show="' + c.id + '">' + (c.loading ? "Загрузка…" : "Показать ещё ответы (" + (n - 1) + ")") + "</button>";
+        } else if (n > 0) {
+          html += '<button type="button" class="vmc-replies-btn" data-show="' + c.id + '">' + (c.loading ? "Загрузка…" : "Показать ответы (" + n + ")") + "</button>";
+        }
+        return html;
+      }).join("") + (cMore ? '<button type="button" class="btn btn-ghost vmc-more" id="vmcCMore">Показать ещё комментарии</button>' : "");
     }
+
+    function topOf(c) { return c.parent_id ? byId[c.parent_id] : c; }
+
+    function expand(c) {
+      if (c.loading) return;
+      c.loading = true;
+      paint();
+      rest("GET", "/rest/v1/comments?select=" + COMMENT_FIELDS + "&parent_id=eq." + c.id + "&order=created_at.asc&limit=200")
+        .then(function (rows) {
+          c.replies = rows;
+          c.replies_count = Math.max(c.replies_count || 0, rows.length);
+          c.expanded = true;
+          remember(c);
+        })
+        .catch(function (e) { toast(errText(e)); })
+        .finally(function () { c.loading = false; paint(); });
+    }
+
+    function setReply(c) {
+      replyTo = c ? topOf(c) || c : null;
+      replyBar.hidden = !replyTo;
+      if (!c) { input.placeholder = "Добавь комментарий…"; return; }
+      var name = c.author ? (c.author.channel ? c.author.channel.display_name || c.author.channel.username : c.author.name) : "";
+      document.getElementById("vmcReplyTo").textContent = "Ответ для " + (name || "комментария");
+      input.placeholder = "Твой ответ…";
+      if (c.parent_id && name && !input.value) input.value = "@" + name + ", ";
+      input.focus();
+    }
+    document.getElementById("vmcReplyCancel").onclick = function () { setReply(null); };
+
     function update() {
       paint();
       var cc = document.getElementById("vmcCc");
       if (cc) cc.textContent = count(v.comments_count);
-      var span = node.querySelector('[data-act="comments"] span');
+      var span = node && node.querySelector('[data-act="comments"] span');
       if (span) span.textContent = count(v.comments_count);
     }
+
+    list.addEventListener("click", function (e) {
+      var b = e.target.closest("button");
+      if (!b || !list.contains(b)) return;
+      var c;
+      if (b.id === "vmcCMore") {
+        b.disabled = true;
+        b.textContent = "Загрузка…";
+        loadComments().catch(function (er) { toast(errText(er)); b.disabled = false; b.textContent = "Показать ещё комментарии"; });
+      } else if ((c = byId[b.getAttribute("data-who")])) {
+        if (c.author && c.author.channel) { closeModal(); go("/vmcontent/" + c.author.channel.username); }
+        else toast("У этого пользователя пока нет канала");
+      } else if ((c = byId[b.getAttribute("data-show")])) {
+        expand(c);
+      } else if ((c = byId[b.getAttribute("data-hide")])) {
+        c.expanded = false;
+        paint();
+      } else if ((c = byId[b.getAttribute("data-reply")])) {
+        if (!session) { ensureSignedIn(function () { openComments(v, node); }); return; }
+        setReply(c);
+      } else if ((c = byId[b.getAttribute("data-del")])) {
+        if (!confirm("Удалить комментарий?")) return;
+        rest("DELETE", "/rest/v1/comments?id=eq." + c.id).then(function () {
+          var top = topOf(c);
+          if (!c.parent_id) {
+            items.splice(items.indexOf(c), 1);
+            v.comments_count = Math.max(0, (v.comments_count || 0) - 1 - (c.replies_count || 0));
+          } else if (top) {
+            if (top.replies) top.replies = top.replies.filter(function (r) { return r.id !== c.id; });
+            if (top.last && top.last[0] && top.last[0].id === c.id) top.last = top.replies && top.replies.length ? [top.replies[top.replies.length - 1]] : [];
+            top.replies_count = Math.max(0, (top.replies_count || 0) - 1);
+            v.comments_count = Math.max(0, (v.comments_count || 0) - 1);
+          }
+          delete byId[c.id];
+          update();
+        }).catch(function (er) { toast(errText(er)); });
+      } else if ((c = byId[b.getAttribute("data-report")])) {
+        ensureSignedIn(function () {
+          if (!confirm("Пожаловаться на комментарий? Если наберётся 5 жалоб, он будет удалён.")) return;
+          rest("POST", "/rest/v1/comment_reports", { user_id: session.user_id, comment_id: c.id }, IGNORE_DUP)
+            .then(function () { toast("Спасибо! Жалоба отправлена"); })
+            .catch(function (er) { toast(errText(er)); });
+        });
+      }
+    });
+
     loadComments()
       .catch(function (e) { list.innerHTML = '<p class="vmc-muted">' + esc(errText(e)) + "</p>"; });
+
     document.getElementById("vmcCommentForm").onsubmit = function (e) {
       e.preventDefault();
-      var input = document.getElementById("vmcCommentText");
       var text = input.value.trim();
       if (!text) return;
-      if (!session || !myChannel) { ensureChannel(false, function () { openComments(v, node); }); return; }
+      if (!session) { ensureSignedIn(function () { openComments(v, node); }); return; }
+      if (myChannel && myChannel.banned) { toast("Канал заблокирован за нарушения правил"); return; }
       var btn = this.querySelector("button");
       btn.disabled = true;
-      rest("POST", "/rest/v1/comments?select=" + COMMENT_FIELDS, { video_id: v.id, author_id: session.user_id, body: text }, { Prefer: "return=representation" })
+      var parent = replyTo;
+      var body = { video_id: v.id, author_id: session.user_id, body: text };
+      if (parent) body.parent_id = parent.id;
+      rest("POST", "/rest/v1/comments?select=" + COMMENT_FIELDS, body, { Prefer: "return=representation" })
         .then(function (rows) {
+          var c = rows[0];
           input.value = "";
-          items.unshift(rows[0]);
+          byId[c.id] = c;
+          if (parent) {
+            parent.replies_count = (parent.replies_count || 0) + 1;
+            if (parent.replies) parent.replies.push(c);
+            parent.last = [c];
+            setReply(null);
+          } else {
+            items.unshift(c);
+          }
           v.comments_count = (v.comments_count || 0) + 1;
           update();
         })
-        .catch(function (e) { toast(errText(e)); })
+        .catch(function (er) { toast(errText(er)); })
         .finally(function () { btn.disabled = false; });
     };
   }
@@ -902,12 +1204,13 @@
         var s = await rest("GET", "/rest/v1/subscriptions?select=channel_id&subscriber_id=eq." + session.user_id + "&channel_id=eq." + ch.id);
         subscribed = s.length > 0;
       }
-      document.title = (ch.display_name || ch.username) + " (@" + ch.username + ") — VMContent";
+      document.title = (ch.display_name || "@" + ch.username) + " в VMContent от VMcraft!";
       var likes = list.reduce(function (n, v) { return n + (v.status === "approved" ? v.likes_count : 0); }, 0);
       main.innerHTML =
         '<div class="vmc-page"><header class="vmc-channel">' + avatar(ch, "is-big") +
         '<div class="vmc-channel-info"><h1>' + channelName(ch) + '</h1><div class="vmc-muted">@' + esc(ch.username) + "</div>" +
-        (ch.description ? '<p class="vmc-channel-desc">' + esc(ch.description) + "</p>" : "") +
+        (ch.description ? '<p class="vmc-channel-desc" id="vmcChDescText">' + shortened(ch.description, 90, 'id="vmcChMore"') + "</p>" : "") +
+        (mine ? '<button type="button" class="vmc-link vmc-account-line" id="vmcDevices">Google: ' + esc(myEmail() || "аккаунт") + " · Устройства ›</button>" : "") +
         '<div class="vmc-stats"><span><b id="vmcSubs">' + count(ch.subscribers_count) + "</b> подписчиков</span><span><b>" + count(ch.videos_count) + "</b> обзоров</span><span><b>" + count(likes) + "</b> лайков</span></div>" +
         '<div class="vmc-row">' +
         (mine
@@ -953,6 +1256,11 @@
         };
       }); };
       renderGrid();
+      var chMore = document.getElementById("vmcChMore");
+      if (chMore) chMore.onclick = function () { document.getElementById("vmcChDescText").innerHTML = linkify(ch.description); };
+      var bigAva = main.querySelector(".vmc-channel > .vmc-avatar");
+      if (bigAva && ch.avatar_key) { bigAva.classList.add("is-zoom"); bigAva.onclick = function () { showImage(mediaUrl(ch.avatar_key)); }; }
+      if (mine) document.getElementById("vmcDevices").onclick = showDevices;
       document.getElementById("vmcShareCh").onclick = function () {
         var url = SITE + "/vmcontent/" + ch.username;
         if (navigator.share) navigator.share({ title: ch.display_name, url: url }).catch(function () {});
@@ -974,13 +1282,17 @@
         };
       } else {
         var subBtn = document.getElementById("vmcSub");
+        var fromVideo = sourceVideo;
+        sourceVideo = null;
         subBtn.onclick = function () {
-          ensureChannel(false, async function () {
+          ensureSignedIn(async function () {
             if (ch.id === session.user_id) return;
             var want = !subscribed;
             subBtn.disabled = true;
             try {
-              if (want) await rest("POST", "/rest/v1/subscriptions", { subscriber_id: session.user_id, channel_id: ch.id }, IGNORE_DUP);
+              var sub = { subscriber_id: session.user_id, channel_id: ch.id };
+              if (fromVideo) sub.source_video_id = fromVideo;
+              if (want) await rest("POST", "/rest/v1/subscriptions", sub, IGNORE_DUP);
               else await rest("DELETE", "/rest/v1/subscriptions?subscriber_id=eq." + session.user_id + "&channel_id=eq." + ch.id);
               subscribed = want;
               ch.subscribers_count = Math.max(0, ch.subscribers_count + (want ? 1 : -1));
@@ -1094,7 +1406,7 @@
       '<label class="vmc-label">Длина<input type="range" id="vmcTrimLen" min="1" step="0.1" value="1"></label></div>' +
       '<label class="vmc-label">Описание<textarea class="search vmc-input vmc-textarea" id="vmcDesc" maxlength="2000" placeholder="Расскажи, что умеет мод и чем он крутой"></textarea></label>' +
       '<div class="vmc-counter" id="vmcDescCount">0 / 2000</div>' +
-      '<p class="vmc-muted vmc-small">Обзор проверит бот: мат, оскорбления, ссылки и контакты запрещены. Видео появится в ленте после проверки.</p>' +
+      '<p class="vmc-muted vmc-small">Обзор проверит бот: мат, оскорбления и номера телефонов запрещены. Видео появится в ленте после проверки.</p>' +
       '<progress class="vmc-upload-progress" id="vmcUpProgress" max="100" value="0" hidden></progress>' +
       '<div class="vmc-error" id="vmcUpError"></div>' +
       '<button type="button" class="btn btn-play vmc-wide" id="vmcPublish" disabled>Отправить на проверку</button>');
@@ -1260,7 +1572,7 @@
           trim_end: duration && trimmed() ? +trim.end.toFixed(1) : null
         }, MINIMAL);
         uploading = false;
-        openModal('<h2>Отправлено на проверку</h2><p class="vmc-muted">Бот проверит речь и описание. Обычно это 10–30 минут, длинные видео — дольше. Статус видно на твоём канале.</p>' +
+        openModal('<h2>Отправлено на проверку</h2><p class="vmc-muted">Бот проверит речь и описание. Обычно это 1–3 минуты. Статус видно на твоём канале.</p>' +
           '<a class="btn btn-play vmc-wide" data-link href="/vmcontent/' + esc(myChannel.username) + '">Открыть мой канал</a>');
       } catch (e) {
         uploading = false;
@@ -1282,6 +1594,6 @@
   fitHeight();
 
   renderAccount();
-  if (CONFIGURED && session) loadMyChannel().catch(function () {});
+  if (CONFIGURED && session) { loadMyChannel().catch(function () {}); registerDevice(); }
   route();
 })();

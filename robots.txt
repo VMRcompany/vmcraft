@@ -2,3 +2,4 @@ User-agent: *
 Allow: /
 
 Sitemap: https://vmcraft.mineholde.pro/sitemap.xml
+Sitemap: https://vmcraft.mineholde.pro/vmcontent/sitemap.xml

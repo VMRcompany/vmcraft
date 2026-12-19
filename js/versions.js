@@ -1,5 +1,5 @@
 const RELEASES_API = "https://api.github.com/repos/VMRcompany/vmcraft-updates/releases";
-const LOCAL_RELEASES_URL = "data/releases.json?v=20261219e";
+const LOCAL_RELEASES_URL = "data/releases.json?v=20261219f";
 const LATEST_FEED_URL = "https://raw.githubusercontent.com/VMRcompany/vmcraft-updates/main/latest.json";
 
 let cachedReleases = Array.isArray(window.VMCRAFT_RELEASES) ? window.VMCRAFT_RELEASES : null;
