@@ -370,3 +370,4 @@ html.vmc-modal-open { overflow: hidden; }
 .vmc-avatar.is-zoom { cursor: zoom-in; }
 .vmc-fullimg { position: fixed; inset: 0; z-index: 200; background: rgba(0,0,0,.92); display: flex; align-items: center; justify-content: center; cursor: zoom-out; }
 .vmc-fullimg img { max-width: 92vw; max-height: 92vh; border-radius: 12px; }
+.vmc-onlyyou { margin: 4px 0 10px; color: #ffff00; font-family: "Mojangels Big", "Minecraft Ten", sans-serif; font-size: 16px; }

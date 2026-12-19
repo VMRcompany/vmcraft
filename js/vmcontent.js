@@ -876,7 +876,7 @@
   var sourceVideo = null;
 
   function showDevices() {
-    openModal('<h2>Аккаунт</h2><p class="vmc-muted">Это видишь только ты.</p><p><b>Google:</b> ' + esc(myEmail() || "—") + "</p>" +
+    openModal('<h2>Аккаунт</h2><p class="vmc-onlyyou">Эту информацию видишь только ты.</p><p><b>Google:</b> ' + esc(myEmail() || "—") + "</p>" +
       '<h3 class="vmc-h3">Устройства, где выполнен вход в VMContent</h3><div id="vmcDevList"><p class="vmc-muted">Загрузка…</p></div>');
     rest("GET", "/rest/v1/account_devices?select=device_id,name,platform,last_seen&user_id=eq." + session.user_id + "&order=last_seen.desc&limit=50")
       .then(function (rows) {
