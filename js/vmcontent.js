@@ -312,22 +312,20 @@
     var bases = [C.supabaseUrl.replace(/\/+$/, ""), C.workerUrl.replace(/\/+$/, "") + "/sb"];
     var last = null;
     for (var i = 0; i < bases.length; i++) {
-      for (var attempt = 0; attempt < (i === 0 ? 3 : 1); attempt++) {
+      for (var attempt = 0; attempt < 2; attempt++) {
         try {
-          var ctrl = typeof AbortController === "function" ? new AbortController() : null;
-          var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, i === 0 ? 12000 : 25000) : null;
           var r = await fetch(bases[i] + path, {
-            method: method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined,
-            signal: ctrl ? ctrl.signal : undefined
+            method: method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined
           });
-          if (timer) clearTimeout(timer);
           var text = await r.text();
-          if (!r.ok) throw ApiError(r.status, text);
+          if (!r.ok) {
+            if (i === 1 && (r.status === 404 || r.status === 503)) throw last || new Error("network");
+            throw ApiError(r.status, text);
+          }
           return text ? JSON.parse(text) : null;
         } catch (e) {
           if (e && e.status) throw e;
           last = e;
-          await new Promise(function (ok) { setTimeout(ok, 300 * (attempt + 1)); });
         }
       }
     }
@@ -710,14 +708,10 @@
       "</div></section>";
   }
 
-  var HINT_LOCK = "Проведите вверх чтобы закрепить 2X";
-  var HINT_UNLOCK = "Чтобы отменить фиксацию 2x удержите палец на правой стороне экрана и проведите вниз, удержание 3 секунды";
-
   function bindSpeed(node, video) {
     var hint = node.querySelector(".vmc-speed-hint");
-    var locked = false;
     var timer = null;
-    var startX = 0, startY = 0, startAt = 0;
+    var startX = 0, startY = 0;
     var armed = false, moved = false, tracking = false;
 
     function hintText(text) {
@@ -725,7 +719,6 @@
       hint.hidden = !text;
     }
     function reset() {
-      locked = false;
       video.playbackRate = 1;
       hintText("");
     }
@@ -750,18 +743,13 @@
       moved = false;
       startX = e.clientX;
       startY = e.clientY;
-      startAt = Date.now();
       clearTimeout(timer);
       timer = setTimeout(function () {
         if (!tracking || moved) return;
         armed = true;
         video.dataset.hold = "1";
-        if (!locked) {
-          video.playbackRate = 2;
-          hintText(HINT_LOCK);
-        } else {
-          hintText(HINT_UNLOCK);
-        }
+        video.playbackRate = 2;
+        hintText("2x");
       }, 380);
     });
     node.querySelector(".vmc-player").addEventListener("pointermove", function (e) {
@@ -774,20 +762,10 @@
       }
       if (!armed) return;
       e.preventDefault();
-      var h = node.querySelector(".vmc-player").clientHeight;
-      if (!locked && dy < -h * 0.12) {
-        locked = true;
-        hintText(HINT_UNLOCK);
-      } else if (locked && Date.now() - startAt >= 3000 && dy > h * 0.12) {
-        reset();
-      }
     }, { passive: false });
     function end() {
       clearTimeout(timer);
-      if (armed && !locked) {
-        video.playbackRate = 1;
-        hintText("");
-      }
+      if (armed) reset();
       armed = false;
       tracking = false;
     }
