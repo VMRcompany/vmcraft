@@ -10,7 +10,7 @@
   var MAX_SECONDS = 270;
   var AUTHOR = "author:profiles(id,username,display_name,avatar_key,verified)";
   var CHANNEL_FIELDS = "id,username,display_name,description,avatar_key,verified,banned,subscribers_count,videos_count";
-  var VIDEO_FIELDS = "id,author_id,mod_source,mod_id,mod_slug,mod_title,mod_icon,description,storage_key," +
+  var VIDEO_FIELDS = "id,author_id,mod_source,mod_id,mod_slug,mod_title,mod_icon,description,storage_key,size_bytes," +
     "thumb_key,duration_sec,status,reject_reason,likes_count,comments_count,views_count,created_at," +
   AUTHOR.replace("profiles", "profiles!videos_author_id_fkey");
   var COMMENT_AUTHOR = "author:accounts!comments_author_id_fkey(id,name,picture," +
@@ -749,6 +749,70 @@
     });
   }
 
+  // ───────────── preloading ─────────────
+  // The next videos are downloaded into memory only after the one being watched is fully
+  // buffered, so on a slow connection they never take speed away from it.
+
+  var PRELOAD_AHEAD = 2;
+  var PRELOAD_KEEP = 5;
+  var PRELOAD_PART = 512 * 1024;
+  var preloaded = {};
+  var preloadOrder = [];
+  var preloadFailed = {};
+  var preloadJob = null;
+
+  function isBlob(video) {
+    return (video.getAttribute("src") || "").indexOf("blob:") === 0;
+  }
+
+  function fullyBuffered(video) {
+    if (isBlob(video)) return true;
+    var d = video.duration, b = video.buffered;
+    if (!d || !isFinite(d) || !b.length) return false;
+    for (var k = 0; k < b.length; k++) {
+      if (b.start(k) <= video.currentTime + 0.5 && b.end(k) >= d - 0.5) return true;
+    }
+    return false;
+  }
+
+  async function downloadVideo(url, size, signal) {
+    if (!size) {
+      var whole = await fetch(url, { signal: signal });
+      if (!whole.ok) throw new Error("HTTP " + whole.status);
+      return await whole.blob();
+    }
+    var parts = Math.min(3, Math.max(1, Math.ceil(size / PRELOAD_PART)));
+    var step = Math.ceil(size / parts);
+    var jobs = [];
+    for (var k = 0; k < parts; k++) {
+      var from = k * step, to = Math.min(size, from + step) - 1;
+      jobs.push(fetch(url, { headers: { Range: "bytes=" + from + "-" + to }, signal: signal }).then(function (r) {
+        if (r.status !== 206) throw new Error("HTTP " + r.status);
+        return r.arrayBuffer();
+      }));
+    }
+    var bufs = await Promise.all(jobs);
+    var total = bufs.reduce(function (a, b) { return a + b.byteLength; }, 0);
+    if (total !== size) throw new Error("size mismatch");
+    return new Blob(bufs, { type: "video/mp4" });
+  }
+
+  function rememberPreload(key, url, keep) {
+    preloaded[key] = url;
+    preloadOrder.push(key);
+    for (var j = 0; preloadOrder.length > PRELOAD_KEEP && j < preloadOrder.length; ) {
+      var old = preloadOrder[j];
+      if (keep.indexOf(old) >= 0) { j++; continue; }
+      preloadOrder.splice(j, 1);
+      URL.revokeObjectURL(preloaded[old]);
+      delete preloaded[old];
+    }
+  }
+
+  function cancelPreload() {
+    if (preloadJob) { preloadJob.ctrl.abort(); preloadJob = null; }
+  }
+
   function mountFeed(container, opts) {
     var st = { videos: [], loading: false, end: !opts.loader, offset: 0, active: -1 };
     container.className = "vmc-feed";
@@ -788,22 +852,77 @@
       if (!st.videos.length) container.innerHTML = '<div class="vmc-empty"><p>' + esc(opts.empty || "Пока нет обзоров") + "</p></div>";
     }
 
-    function activate(i) {
-      if (i === st.active) return;
-      st.active = i;
+    function dropSource(video) {
+      if (!video.getAttribute("src")) return;
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+    }
+
+    // Only the watched video streams from the network; neighbours start only from memory.
+    function setSources() {
+      var i = st.active;
       container.querySelectorAll(".vmc-item").forEach(function (node) {
         var idx = +node.getAttribute("data-index");
         var video = node.querySelector("video");
-        if (Math.abs(idx - i) <= 1) {
-          if (!video.getAttribute("src")) {
-            var url = mediaUrl(st.videos[idx].storage_key);
+        var v = st.videos[idx];
+        var ready = v && preloaded[v.storage_key];
+        if (idx === i) {
+          if (ready && video.getAttribute("src") !== ready && !(video.currentTime > 0)) {
+            video.src = ready;
+          } else if (!video.getAttribute("src")) {
+            var url = v && mediaUrl(v.storage_key);
             if (url) { video.src = url; video.preload = "auto"; }
           }
-        } else if (video.getAttribute("src")) {
-          video.pause();
-          video.removeAttribute("src");
-          video.load();
+        } else if (Math.abs(idx - i) <= 1 && ready) {
+          if (video.getAttribute("src") !== ready) { video.src = ready; video.preload = "auto"; }
+        } else {
+          dropSource(video);
         }
+      });
+    }
+
+    function preloadTick() {
+      if (preloadJob || st.active < 0 || document.hidden) return;
+      if (navigator.connection && navigator.connection.saveData) return;
+      var node = container.querySelector('.vmc-item[data-index="' + st.active + '"]');
+      if (!node || !fullyBuffered(node.querySelector("video"))) return;
+      for (var k = 1; k <= PRELOAD_AHEAD; k++) {
+        var v = st.videos[st.active + k];
+        if (!v) return;
+        var key = v.storage_key;
+        if (!key || preloaded[key] || preloadFailed[key]) continue;
+        var url = mediaUrl(key);
+        if (!url) continue;
+        var job = { key: key, ctrl: new AbortController() };
+        preloadJob = job;
+        downloadVideo(url, v.size_bytes, job.ctrl.signal).then(function (blob) {
+          if (preloadJob !== job) return;
+          var keep = [];
+          for (var n = st.active - 1; n <= st.active + PRELOAD_AHEAD; n++) {
+            if (st.videos[n]) keep.push(st.videos[n].storage_key);
+          }
+          rememberPreload(job.key, URL.createObjectURL(blob), keep);
+          setSources();
+        }).catch(function (e) {
+          if (preloadJob === job && !(e && e.name === "AbortError")) preloadFailed[job.key] = true;
+        }).finally(function () {
+          if (preloadJob === job) preloadJob = null;
+        });
+        return;
+      }
+    }
+    var preloadTimer = setInterval(preloadTick, 1000);
+
+    function activate(i) {
+      if (i === st.active) return;
+      st.active = i;
+      var watched = st.videos[i];
+      if (preloadJob && watched && preloadJob.key === watched.storage_key) cancelPreload();
+      setSources();
+      container.querySelectorAll(".vmc-item").forEach(function (node) {
+        var idx = +node.getAttribute("data-index");
+        var video = node.querySelector("video");
         if (idx === i) {
           countView(st.videos[idx]);
           if (node._vmResetSpeed) node._vmResetSpeed();
@@ -888,6 +1007,8 @@
       },
       destroy: function () {
         io.disconnect();
+        clearInterval(preloadTimer);
+        cancelPreload();
         document.removeEventListener("keydown", onKey);
         container.querySelectorAll("video").forEach(function (x) { x.pause(); x.removeAttribute("src"); x.load(); });
       }
