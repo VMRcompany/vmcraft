@@ -69,12 +69,22 @@
     return (bytes / 1048576).toFixed(1) + " МБ";
   }
 
+  // Storage links come from the Supabase function: *.workers.dev stalls on Russian mobile networks.
+  var STORAGE = C.storageUrl || (C.supabaseUrl || "").replace(/\/+$/, "") + "/functions/v1/vmstorage";
+
+  function fetchWithTimeout(url, options, ms) {
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, ms);
+    return fetch(url, Object.assign({}, options, { signal: ctrl.signal }))
+      .finally(function () { clearTimeout(timer); });
+  }
+
   var mediaLinks = {};
   var mediaUntil = 0;
   function mediaUrl(key) {
     if (!key || key.indexOf("public/") !== 0) return "";
     if (mediaLinks[key] && Date.now() < mediaUntil) return mediaLinks[key];
-    return C.workerUrl.replace(/\/+$/, "") + "/v/" + key + "?direct=1";
+    return STORAGE + "/v/" + key;
   }
   async function warmMedia(keys) {
     var need = [];
@@ -83,11 +93,11 @@
     });
     if (!need.length) return;
     try {
-      var r = await fetch(C.workerUrl.replace(/\/+$/, "") + "/sign", {
+      var r = await fetchWithTimeout(STORAGE + "/sign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ keys: need })
-      });
+      }, 10000);
       if (!r.ok) return;
       var data = await r.json();
       if (!data || !data.urls) return;
@@ -245,7 +255,7 @@
 
   async function uploadLogo(blob) {
     var token = await accessToken(false);
-    var r = await fetch(C.workerUrl.replace(/\/+$/, "") + "/avatar-url", {
+    var r = await fetch(STORAGE + "/avatar-url", {
       method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
       body: JSON.stringify({ ext: "jpg", size: blob.size })
     });
@@ -1613,7 +1623,7 @@
         publish.textContent = "Готовлю загрузку…";
         var ext = MIME_EXT[file.type];
         var token = await accessToken(false);
-        var r = await fetch(C.workerUrl.replace(/\/+$/, "") + "/upload-url", {
+        var r = await fetch(STORAGE + "/upload-url", {
           method: "POST",
           headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
           body: JSON.stringify({ ext: ext, size: file.size })

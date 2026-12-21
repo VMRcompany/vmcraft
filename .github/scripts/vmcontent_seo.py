@@ -24,8 +24,9 @@ def config():
         text = f.read()
     url = re.search(r'supabaseUrl:\s*"([^"]+)"', text).group(1).rstrip("/")
     key = re.search(r'anonKey:\s*"([^"]+)"', text).group(1)
-    worker = re.search(r'workerUrl:\s*"([^"]+)"', text).group(1).rstrip("/")
-    return url, key, worker
+    storage = re.search(r'storageUrl:\s*"([^"]+)"', text)
+    storage = storage.group(1).rstrip("/") if storage else url + "/functions/v1/vmstorage"
+    return url, key, storage
 
 
 SUPABASE, KEY, WORKER = config()
@@ -46,7 +47,7 @@ def fetch_all(path):
 
 
 def media(key):
-    return WORKER + "/v/" + key + "?direct=1" if key and key.startswith("public/") else ""
+    return WORKER + "/v/" + key if key and key.startswith("public/") else ""
 
 
 def esc(s):
