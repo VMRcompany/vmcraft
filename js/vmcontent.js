@@ -775,6 +775,29 @@
     return false;
   }
 
+  // Mobile networks often drop long downloads midway, so a part resumes from the last byte received.
+  async function downloadPart(url, from, to, signal) {
+    var chunks = [], got = 0, tries = 0;
+    while (from + got <= to) {
+      try {
+        var r = await fetch(url, { headers: { Range: "bytes=" + (from + got) + "-" + to }, signal: signal });
+        if (r.status !== 206) throw new Error("HTTP " + r.status);
+        var reader = r.body.getReader();
+        for (;;) {
+          var step = await reader.read();
+          if (step.done) break;
+          chunks.push(step.value);
+          got += step.value.byteLength;
+        }
+        if (from + got <= to) throw new Error("short read");
+      } catch (e) {
+        if (signal.aborted || ++tries > 4) throw e;
+        await new Promise(function (res) { setTimeout(res, 1000 * tries); });
+      }
+    }
+    return chunks;
+  }
+
   async function downloadVideo(url, size, signal) {
     if (!size) {
       var whole = await fetch(url, { signal: signal });
@@ -786,15 +809,12 @@
     var jobs = [];
     for (var k = 0; k < parts; k++) {
       var from = k * step, to = Math.min(size, from + step) - 1;
-      jobs.push(fetch(url, { headers: { Range: "bytes=" + from + "-" + to }, signal: signal }).then(function (r) {
-        if (r.status !== 206) throw new Error("HTTP " + r.status);
-        return r.arrayBuffer();
-      }));
+      jobs.push(downloadPart(url, from, to, signal));
     }
-    var bufs = await Promise.all(jobs);
-    var total = bufs.reduce(function (a, b) { return a + b.byteLength; }, 0);
+    var chunks = [].concat.apply([], await Promise.all(jobs));
+    var total = chunks.reduce(function (a, b) { return a + b.byteLength; }, 0);
     if (total !== size) throw new Error("size mismatch");
-    return new Blob(bufs, { type: "video/mp4" });
+    return new Blob(chunks, { type: "video/mp4" });
   }
 
   function rememberPreload(key, url, keep) {
@@ -891,7 +911,7 @@
         var v = st.videos[st.active + k];
         if (!v) return;
         var key = v.storage_key;
-        if (!key || preloaded[key] || preloadFailed[key]) continue;
+        if (!key || preloaded[key] || Date.now() - (preloadFailed[key] || 0) < 30000) continue;
         var url = mediaUrl(key);
         if (!url) continue;
         var job = { key: key, ctrl: new AbortController() };
@@ -905,7 +925,7 @@
           rememberPreload(job.key, URL.createObjectURL(blob), keep);
           setSources();
         }).catch(function (e) {
-          if (preloadJob === job && !(e && e.name === "AbortError")) preloadFailed[job.key] = true;
+          if (preloadJob === job && !(e && e.name === "AbortError")) preloadFailed[job.key] = Date.now();
         }).finally(function () {
           if (preloadJob === job) preloadJob = null;
         });
