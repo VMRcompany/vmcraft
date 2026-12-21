@@ -750,87 +750,21 @@
   }
 
   // ───────────── preloading ─────────────
-  // The next videos are downloaded into memory only after the one being watched is fully
-  // buffered, so on a slow connection they never take speed away from it.
+  // The watched video always downloads alone. Only after it is fully loaded does the
+  // browser start buffering the next one in the background, one video at a time.
 
   var PRELOAD_AHEAD = 2;
-  var PRELOAD_KEEP = 5;
-  var PRELOAD_PART = 512 * 1024;
-  var preloaded = {};
-  var preloadOrder = [];
-  var preloadFailed = {};
-  var preloadJob = null;
-
-  function isBlob(video) {
-    return (video.getAttribute("src") || "").indexOf("blob:") === 0;
-  }
 
   function fullyBuffered(video) {
-    if (isBlob(video)) return true;
+    if (!video.getAttribute("src")) return false;
     var d = video.duration, b = video.buffered;
-    if (!d || !isFinite(d) || !b.length) return false;
-    for (var k = 0; k < b.length; k++) {
-      if (b.start(k) <= video.currentTime + 0.5 && b.end(k) >= d - 0.5) return true;
-    }
-    return false;
-  }
-
-  // Mobile networks often drop long downloads midway, so a part resumes from the last byte received.
-  async function downloadPart(url, from, to, signal) {
-    var chunks = [], got = 0, tries = 0;
-    while (from + got <= to) {
-      try {
-        var r = await fetch(url, { headers: { Range: "bytes=" + (from + got) + "-" + to }, signal: signal });
-        if (r.status !== 206) throw new Error("HTTP " + r.status);
-        var reader = r.body.getReader();
-        for (;;) {
-          var step = await reader.read();
-          if (step.done) break;
-          chunks.push(step.value);
-          got += step.value.byteLength;
-        }
-        if (from + got <= to) throw new Error("short read");
-      } catch (e) {
-        if (signal.aborted || ++tries > 4) throw e;
-        await new Promise(function (res) { setTimeout(res, 1000 * tries); });
+    if (d && isFinite(d)) {
+      for (var k = 0; k < b.length; k++) {
+        if (b.start(k) <= video.currentTime + 0.5 && b.end(k) >= d - 0.5) return true;
       }
     }
-    return chunks;
-  }
-
-  async function downloadVideo(url, size, signal) {
-    if (!size) {
-      var whole = await fetch(url, { signal: signal });
-      if (!whole.ok) throw new Error("HTTP " + whole.status);
-      return await whole.blob();
-    }
-    var parts = Math.min(3, Math.max(1, Math.ceil(size / PRELOAD_PART)));
-    var step = Math.ceil(size / parts);
-    var jobs = [];
-    for (var k = 0; k < parts; k++) {
-      var from = k * step, to = Math.min(size, from + step) - 1;
-      jobs.push(downloadPart(url, from, to, signal));
-    }
-    var chunks = [].concat.apply([], await Promise.all(jobs));
-    var total = chunks.reduce(function (a, b) { return a + b.byteLength; }, 0);
-    if (total !== size) throw new Error("size mismatch");
-    return new Blob(chunks, { type: "video/mp4" });
-  }
-
-  function rememberPreload(key, url, keep) {
-    preloaded[key] = url;
-    preloadOrder.push(key);
-    for (var j = 0; preloadOrder.length > PRELOAD_KEEP && j < preloadOrder.length; ) {
-      var old = preloadOrder[j];
-      if (keep.indexOf(old) >= 0) { j++; continue; }
-      preloadOrder.splice(j, 1);
-      URL.revokeObjectURL(preloaded[old]);
-      delete preloaded[old];
-    }
-  }
-
-  function cancelPreload() {
-    if (preloadJob) { preloadJob.ctrl.abort(); preloadJob = null; }
+    // Safari stops buffering by itself once it has enough; the network is free then too.
+    return video.readyState === 4 && video.networkState === 1;
   }
 
   function mountFeed(container, opts) {
@@ -879,57 +813,43 @@
       video.load();
     }
 
-    // Only the watched video streams from the network; neighbours start only from memory.
+    function videoAt(idx) {
+      var node = container.querySelector('.vmc-item[data-index="' + idx + '"]');
+      return node && node.querySelector("video");
+    }
+
+    function startLoading(idx) {
+      var video = videoAt(idx), v = st.videos[idx];
+      if (!video || !v || video.getAttribute("src")) return;
+      var url = mediaUrl(v.storage_key);
+      if (!url) return;
+      video.preload = "auto";
+      video.src = url;
+    }
+
+    // Anything that is not fully loaded and not being watched stops downloading at once.
     function setSources() {
       var i = st.active;
       container.querySelectorAll(".vmc-item").forEach(function (node) {
         var idx = +node.getAttribute("data-index");
         var video = node.querySelector("video");
-        var v = st.videos[idx];
-        var ready = v && preloaded[v.storage_key];
-        if (idx === i) {
-          if (ready && video.getAttribute("src") !== ready && !(video.currentTime > 0)) {
-            video.src = ready;
-          } else if (!video.getAttribute("src")) {
-            var url = v && mediaUrl(v.storage_key);
-            if (url) { video.src = url; video.preload = "auto"; }
-          }
-        } else if (Math.abs(idx - i) <= 1 && ready) {
-          if (video.getAttribute("src") !== ready) { video.src = ready; video.preload = "auto"; }
-        } else {
-          dropSource(video);
-        }
+        if (idx === i) return;
+        var near = idx >= i - 1 && idx <= i + PRELOAD_AHEAD;
+        if (!near || !fullyBuffered(video)) dropSource(video);
       });
+      startLoading(i);
     }
 
     function preloadTick() {
-      if (preloadJob || st.active < 0 || document.hidden) return;
+      if (st.active < 0 || document.hidden) return;
       if (navigator.connection && navigator.connection.saveData) return;
-      var node = container.querySelector('.vmc-item[data-index="' + st.active + '"]');
-      if (!node || !fullyBuffered(node.querySelector("video"))) return;
+      var current = videoAt(st.active);
+      if (!current || !fullyBuffered(current)) return;
       for (var k = 1; k <= PRELOAD_AHEAD; k++) {
-        var v = st.videos[st.active + k];
-        if (!v) return;
-        var key = v.storage_key;
-        if (!key || preloaded[key] || Date.now() - (preloadFailed[key] || 0) < 30000) continue;
-        var url = mediaUrl(key);
-        if (!url) continue;
-        var job = { key: key, ctrl: new AbortController() };
-        preloadJob = job;
-        downloadVideo(url, v.size_bytes, job.ctrl.signal).then(function (blob) {
-          if (preloadJob !== job) return;
-          var keep = [];
-          for (var n = st.active - 1; n <= st.active + PRELOAD_AHEAD; n++) {
-            if (st.videos[n]) keep.push(st.videos[n].storage_key);
-          }
-          rememberPreload(job.key, URL.createObjectURL(blob), keep);
-          setSources();
-        }).catch(function (e) {
-          if (preloadJob === job && !(e && e.name === "AbortError")) preloadFailed[job.key] = Date.now();
-        }).finally(function () {
-          if (preloadJob === job) preloadJob = null;
-        });
-        return;
+        var video = videoAt(st.active + k);
+        if (!video) return;
+        if (!video.getAttribute("src")) { startLoading(st.active + k); return; }
+        if (!fullyBuffered(video)) return;
       }
     }
     var preloadTimer = setInterval(preloadTick, 1000);
@@ -937,8 +857,6 @@
     function activate(i) {
       if (i === st.active) return;
       st.active = i;
-      var watched = st.videos[i];
-      if (preloadJob && watched && preloadJob.key === watched.storage_key) cancelPreload();
       setSources();
       container.querySelectorAll(".vmc-item").forEach(function (node) {
         var idx = +node.getAttribute("data-index");
@@ -1028,7 +946,6 @@
       destroy: function () {
         io.disconnect();
         clearInterval(preloadTimer);
-        cancelPreload();
         document.removeEventListener("keydown", onKey);
         container.querySelectorAll("video").forEach(function (x) { x.pause(); x.removeAttribute("src"); x.load(); });
       }

@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Проверка связи VMContent</title>
+  <style>
+    body { font: 17px/1.5 system-ui, sans-serif; background: #111; color: #eee; margin: 0; padding: 24px; }
+    h1 { font-size: 22px; margin: 0 0 16px; }
+    .row { padding: 10px 14px; margin: 8px 0; border-radius: 10px; background: #1d1d1d; }
+    .ok { border-left: 6px solid #3c3; } .bad { border-left: 6px solid #e33; } .wait { border-left: 6px solid #888; }
+    small { color: #aaa; }
+  </style>
+</head>
+<body>
+  <h1>Проверка связи VMContent</h1>
+  <p><small>Подожди до минуты, потом сделай скриншот этой страницы.</small></p>
+  <div id="out"></div>
+  <script src="/js/vmcontent-config.js?v=20261221d"></script>
+  <script>
+  (function () {
+    var C = window.VMC_CONFIG;
+    var out = document.getElementById("out");
+    var THUMB = "public/thumbs/aacb0f9c-fc9b-48e8-ba21-1e9ce3e749c2.jpg";
+    var VIDEO = "public/videos/b156effa-e828-462a-95ea-cacd197a2580/aacb0f9c-fc9b-48e8-ba21-1e9ce3e749c2.mp4";
+
+    function row(name) {
+      var el = document.createElement("div");
+      el.className = "row wait";
+      el.textContent = name + ": проверяю…";
+      out.appendChild(el);
+      return function (ok, text) {
+        el.className = "row " + (ok ? "ok" : "bad");
+        el.textContent = (ok ? "✅ " : "❌ ") + name + ": " + text;
+      };
+    }
+
+    function timed(url, options) {
+      var ctrl = new AbortController();
+      var t = setTimeout(function () { ctrl.abort(); }, 20000);
+      var t0 = performance.now();
+      options = options || {};
+      options.signal = ctrl.signal;
+      return fetch(url, options).then(async function (r) {
+        var body = await r.arrayBuffer();
+        clearTimeout(t);
+        return { r: r, body: body, ms: Math.round(performance.now() - t0) };
+      }, function (e) {
+        clearTimeout(t);
+        throw new Error(e.name === "AbortError" ? "не ответил за 20 секунд" : "не открывается");
+      });
+    }
+
+    async function run() {
+      var done = row("Сайт");
+      done(true, "открывается");
+
+      done = row("База (лента, лайки, вход)");
+      try {
+        var a = await timed(C.supabaseUrl + "/rest/v1/videos?select=id&limit=1", { headers: { apikey: C.anonKey } });
+        done(a.r.ok, a.r.ok ? "работает, " + a.ms + " мс" : "ошибка " + a.r.status);
+      } catch (e) { done(false, e.message); }
+
+      var signed = null;
+      done = row("Ссылки на видео");
+      try {
+        var s = await timed(C.storageUrl + "/sign", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ keys: [THUMB, VIDEO] })
+        });
+        var urls = JSON.parse(new TextDecoder().decode(s.body)).urls || {};
+        signed = urls;
+        done(!!urls[VIDEO], urls[VIDEO] ? "работает, " + s.ms + " мс" : "ошибка " + s.r.status);
+      } catch (e) { done(false, e.message); }
+
+      done = row("Хранилище видео (скорость)");
+      if (!signed || !signed[VIDEO]) done(false, "нельзя проверить без ссылок");
+      else {
+        try {
+          var v = await timed(signed[VIDEO], { headers: { Range: "bytes=0-399999" } });
+          var kbps = Math.round(v.body.byteLength * 8 / v.ms);
+          done(v.body.byteLength > 0, kbps + " кбит/с (видео нужно около 650)");
+        } catch (e) { done(false, e.message); }
+      }
+
+      done = row("Старый сервер (для приложения 0.1.73)");
+      try {
+        var w = await timed(C.workerUrl + "/v/" + THUMB + "?direct=1", { mode: "no-cors" });
+        done(true, "открывается, " + w.ms + " мс");
+      } catch (e) { done(false, e.message); }
+
+      done = row("Вход через Google");
+      try {
+        var g = await timed("https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js", { mode: "no-cors" });
+        done(true, "открывается, " + g.ms + " мс");
+      } catch (e) { done(false, e.message); }
+    }
+    run();
+  })();
+  </script>
+</body>
+</html>
