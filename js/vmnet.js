@@ -69,6 +69,8 @@
         if (!r.ok) throw new Error("bridge HTTP " + r.status);
         return r.json();
       }).then(function (o) {
+        // {fail}: Google quota or a timeout on the bridge. This route is full, try the next one.
+        if (o && o.fail) throw new Error("bridge busy");
         if (!o || typeof o.s !== "number" || o.s < 200 || o.s > 599) throw new Error("bridge reply");
         var empty = o.s === 204 || o.s === 205 || o.s === 304;
         return new Response(empty ? null : (o.b || ""), { status: o.s, headers: o.h || {} });
@@ -79,7 +81,7 @@
   function probe(route) {
     var p = route === "direct"
       ? viaDirect(BASE + "/functions/v1/vmstorage/", {}, 8000)
-      : viaBridge(route, BASE + "/functions/v1/vmstorage/", {}, 40000);
+      : viaBridge(route, BASE + "/functions/v1/vmstorage/", {}, 12000);
     return p.then(function (r) {
       if (!r.ok) throw new Error("probe " + r.status);
       return route;
@@ -102,7 +104,7 @@
             }, function () { if (--left === 0) resolve(); });
           }, i === 0 ? 0 : 800);
         });
-        setTimeout(resolve, 42000);
+        setTimeout(resolve, 14000);
       }).finally(function () { ready = null; });
     }
     return ready;
@@ -121,7 +123,7 @@
       try {
         var r = route === "direct"
           ? await viaDirect(url, init, known ? 12000 : 7000)
-          : await viaBridge(route, url, init, 45000);
+          : await viaBridge(route, url, init, known ? 15000 : 10000);
         remember(route);
         if (route !== "direct") recheckDirect();
         return r;
@@ -168,6 +170,18 @@
 
   window.VMNet = {
     fetch: netFetch,
-    usingDirect: function () { return routes()[0] === "direct"; }
+    usingDirect: function () { return routes()[0] === "direct"; },
+    // True when any route answered the storage check within the time limit.
+    alive: function (ms) {
+      var list = routes();
+      return new Promise(function (resolve) {
+        var left = list.length, done = false;
+        var finish = function (ok) { if (!done) { done = true; resolve(ok); } };
+        list.forEach(function (route) {
+          probe(route).then(function () { finish(true); }, function () { if (--left === 0) finish(false); });
+        });
+        setTimeout(function () { finish(false); }, ms || 4000);
+      });
+    }
   };
 })();

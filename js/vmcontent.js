@@ -78,8 +78,85 @@
   var mediaUntil = 0;
   function mediaUrl(key) {
     if (!key || key.indexOf("public/") !== 0) return "";
+    if (offlineFeed && savedUrls[key]) return savedUrls[key];
     if (mediaLinks[key] && Date.now() < mediaUntil) return mediaLinks[key];
     return STORAGE + "/v/" + key;
+  }
+
+  // ───────────── saved videos ─────────────
+  // Watched videos stay in the browser, so the feed can still play them when the server
+  // does not answer. New videos are added only after the connection is good again.
+
+  var SEEN_KEY = "vmc-seen";
+  var SEEN_KEEP = 30;
+  var savedUrls = {};
+  var offlineFeed = false;
+
+  function seenList() {
+    try { return JSON.parse(localStorage.getItem(SEEN_KEY) || "[]") || []; } catch (e) { return []; }
+  }
+
+  function rememberSeen(v) {
+    if (!v || !v.id || !v.storage_key) return;
+    var list = seenList();
+    if (list[0] && list[0].id === v.id) { saveSeenFile(v); return; }
+    list = list.filter(function (x) { return x.id !== v.id; });
+    list.unshift(v);
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify(list.slice(0, SEEN_KEEP))); } catch (e) {}
+    saveSeenFile(v);
+  }
+
+  async function saveSeenFile(v) {
+    if (!window.caches || savedUrls[v.storage_key]) return;
+    try {
+      var cache = await caches.open("vmc-seen");
+      if (await cache.match(v.storage_key)) return;
+      var url = mediaLinks[v.storage_key];
+      if (!url) return;
+      var r = await fetch(url);
+      if (r.ok) await cache.put(v.storage_key, r);
+    } catch (e) {}
+  }
+
+  async function savedFeed() {
+    if (!window.caches) return [];
+    var cache = await caches.open("vmc-seen");
+    var out = [];
+    var list = seenList();
+    for (var i = 0; i < list.length; i++) {
+      var v = list[i];
+      if (!v.storage_key || savedUrls[v.storage_key]) { if (savedUrls[v.storage_key]) out.push(v); continue; }
+      var hit = await cache.match(v.storage_key);
+      if (!hit) continue;
+      savedUrls[v.storage_key] = URL.createObjectURL(await hit.blob());
+      out.push(v);
+    }
+    return out;
+  }
+
+  function pingMs() {
+    var t = Date.now();
+    return fetch("https://ya.ru/favicon.ico?t=" + t, { mode: "no-cors", cache: "no-store" })
+      .then(function () { return Date.now() - t; })
+      .catch(function () { return -1; });
+  }
+
+  async function speedOk(url) {
+    if (!url || url.indexOf("blob:") === 0) return false;
+    var t = Date.now();
+    try {
+      var r = await fetch(url, { headers: { Range: "bytes=0-131071" }, cache: "no-store" });
+      if (!r.ok && r.status !== 206) return false;
+      var buf = await r.arrayBuffer();
+      var ms = Math.max(1, Date.now() - t);
+      return buf.byteLength >= 16384 && (buf.byteLength * 1000 / ms) >= 150 * 1024;
+    } catch (e) { return false; }
+  }
+
+  async function linkGood(videoUrl) {
+    var ping = await pingMs();
+    if (ping < 0 || ping > 70) return false;
+    return speedOk(videoUrl);
   }
   async function warmMedia(keys) {
     var need = [];
@@ -898,6 +975,8 @@
     }
 
     function preloadTick() {
+      var watching = st.active >= 0 ? container.querySelector('.vmc-item[data-index="' + st.active + '"] video') : null;
+      if (watching && st.videos[st.active] && fullyBuffered(watching)) rememberSeen(st.videos[st.active]);
       if (preloadJob || st.active < 0 || document.hidden) return;
       if (navigator.connection && navigator.connection.saveData) return;
       var node = container.querySelector('.vmc-item[data-index="' + st.active + '"]');
@@ -1020,6 +1099,8 @@
         var node = container.querySelector('.vmc-item[data-index="' + idx + '"]');
         if (node) { var vid = node.querySelector("video"); vid.pause(); vid.removeAttribute("src"); vid.load(); node.remove(); }
       },
+      append: function (list) { add(list); },
+      resume: function () { st.end = false; more(); },
       destroy: function () {
         io.disconnect();
         clearInterval(preloadTimer);
@@ -1030,12 +1111,56 @@
     };
   }
 
+  var recoveryTimer = null;
+  var feedAt = 0;
+  function watchRecovery() {
+    if (recoveryTimer) return;
+    recoveryTimer = setInterval(async function () {
+      if (!offlineFeed || !currentFeed) return;
+      var list = seenList();
+      var probe = list[0] ? mediaLinks[list[0].storage_key] : null;
+      // Without a fresh signed link the speed cannot be measured, so only the ping is checked.
+      var ping = await pingMs();
+      if (ping < 0 || ping > 70) return;
+      if (probe && !(await speedOk(probe))) return;
+      try {
+        var page = await videos("&status=eq.approved&order=created_at.desc&limit=" + PAGE + "&offset=0");
+        offlineFeed = false;
+        clearInterval(recoveryTimer);
+        recoveryTimer = null;
+        feedAt = page.length;
+        currentFeed.append(page);
+        currentFeed.resume();
+        toast("Связь вернулась");
+      } catch (e) {}
+    }, 4000);
+  }
+
   function renderFeed() {
     document.title = "VMContent от VMcraft!";
+    offlineFeed = false;
+    if (recoveryTimer) { clearInterval(recoveryTimer); recoveryTimer = null; }
     main.innerHTML = '<div id="vmcFeed"></div>';
+    feedAt = 0;
     currentFeed = mountFeed(document.getElementById("vmcFeed"), {
-      loader: function (offset) {
-        return videos("&status=eq.approved&order=created_at.desc&limit=" + PAGE + "&offset=" + offset);
+      loader: function () {
+        var offset = feedAt;
+        var req = videos("&status=eq.approved&order=created_at.desc&limit=" + PAGE + "&offset=" + offset)
+          .then(function (page) { feedAt = offset + page.length; return page; });
+        if (offset !== 0) return req;
+        // Like a player that notices a dead connection quickly: after 3 s show saved videos.
+        return Promise.race([
+          req,
+          new Promise(function (_, rej) { setTimeout(function () { rej(new Error("slow")); }, 3000); })
+        ]).catch(function (e) {
+          return savedFeed().then(function (saved) {
+            if (!saved.length) throw e;
+            offlineFeed = true;
+            toast("Нет связи — показываю сохранённые видео");
+            watchRecovery();
+            return saved;
+          });
+        });
       },
       empty: "Пока нет обзоров. Нажми «Опубликовать» и выложи первый!"
     });
