@@ -1,0 +1,11 @@
+{
+  "bridges": [
+    "https://script.google.com/macros/s/AKfycbz-gUYybDE6KxFrCrJoyqxu66hnIl0EogFRMsKL7I84019VcPtr_VKhR6XwFcB4DbxDjA/exec",
+    "https://script.google.com/macros/s/AKfycbxGp1A_DPW_eaRrcyXPYfeWW1VA1Gbot5PUoBSNFujE5n1M_CtNXxUQFNC96QLcGwuzKw/exec"
+  ],
+  "mirrors": [
+    "https://raw.githubusercontent.com/VMRcompany/vmcraft/main/net.json",
+    "https://cdn.jsdelivr.net/gh/VMRcompany/vmcraft@main/net.json",
+    "https://vmcraft-9164f.web.app/net.json"
+  ]
+}

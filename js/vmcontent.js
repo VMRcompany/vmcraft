@@ -4,7 +4,9 @@
 
   var C = window.VMC_CONFIG || {};
   var CONFIGURED = !!(C.supabaseUrl && C.anonKey && C.workerUrl);
-  var SITE = "https://vmcraft.mineholde.pro";
+  var SITE = /^https?:/.test(location.origin) ? location.origin : "https://vmcraft.mineholde.pro";
+  // Supabase requests go through VMNet: directly, or through a bridge where supabase.co is blocked.
+  var NET = window.VMNet ? window.VMNet.fetch : function (u, o) { return fetch(u, o); };
   var PAGE = 10;
   var MAX_BYTES = 4 * 1024 * 1024 * 1024;
   var MAX_SECONDS = 270;
@@ -72,13 +74,6 @@
   // Storage links come from the Supabase function: *.workers.dev stalls on Russian mobile networks.
   var STORAGE = C.storageUrl || (C.supabaseUrl || "").replace(/\/+$/, "") + "/functions/v1/vmstorage";
 
-  function fetchWithTimeout(url, options, ms) {
-    var ctrl = new AbortController();
-    var timer = setTimeout(function () { ctrl.abort(); }, ms);
-    return fetch(url, Object.assign({}, options, { signal: ctrl.signal }))
-      .finally(function () { clearTimeout(timer); });
-  }
-
   var mediaLinks = {};
   var mediaUntil = 0;
   function mediaUrl(key) {
@@ -93,11 +88,11 @@
     });
     if (!need.length) return;
     try {
-      var r = await fetchWithTimeout(STORAGE + "/sign", {
+      var r = await NET(STORAGE + "/sign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ keys: need })
-      }, 10000);
+      });
       if (!r.ok) return;
       var data = await r.json();
       if (!data || !data.urls) return;
@@ -255,7 +250,7 @@
 
   async function uploadLogo(blob) {
     var token = await accessToken(false);
-    var r = await fetch(STORAGE + "/avatar-url", {
+    var r = await NET(STORAGE + "/avatar-url", {
       method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
       body: JSON.stringify({ ext: "jpg", size: blob.size })
     });
@@ -342,7 +337,7 @@
   async function rawFetch(method, path, body, token, headers) {
     var h = Object.assign({ apikey: C.anonKey, Authorization: "Bearer " + (token || C.anonKey), Accept: "application/json" }, headers || {});
     if (body !== undefined) h["Content-Type"] = "application/json";
-    var r = await fetch(C.supabaseUrl.replace(/\/+$/, "") + path, {
+    var r = await NET(C.supabaseUrl.replace(/\/+$/, "") + path, {
       method: method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined
     });
     var text = await r.text();
@@ -1764,7 +1759,7 @@
         publish.textContent = "Готовлю загрузку…";
         var ext = MIME_EXT[file.type];
         var token = await accessToken(false);
-        var r = await fetch(STORAGE + "/upload-url", {
+        var r = await NET(STORAGE + "/upload-url", {
           method: "POST",
           headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
           body: JSON.stringify({ ext: ext, size: file.size })

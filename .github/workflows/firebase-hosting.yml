@@ -1,0 +1,32 @@
+name: Copy of the site on Firebase Hosting
+
+# GitHub Pages does not open on some Russian networks, Firebase Hosting does.
+on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: ["VMContent SEO pages"]
+    types: [completed]
+  workflow_dispatch:
+
+concurrency:
+  group: firebase-hosting
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          ref: main
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        if: env.HAS_KEY == 'true'
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: vmcraft-9164f
+          channelId: live
