@@ -1,5 +1,15 @@
 User-agent: *
 Allow: /
+Disallow: /check.html
+Disallow: /*?route=
+Disallow: /*?*route=
+
+User-agent: Yandex
+Allow: /
+Disallow: /check.html
+Disallow: /*?route=
+Disallow: /*?*route=
+Clean-param: v
 
 Sitemap: https://vmcraft.mineholde.pro/sitemap.xml
 Sitemap: https://vmcraft.mineholde.pro/vmcontent/sitemap.xml

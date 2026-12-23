@@ -1715,6 +1715,7 @@
   // ───────────── search ─────────────
 
   function renderSearch() {
+    document.title = "Поиск в VMContent от VMcraft!";
     var params = new URLSearchParams(location.search);
     var modId = params.get("mod");
     var mode = modId || params.get("type") === "reviews" ? "reviews" : "channels";

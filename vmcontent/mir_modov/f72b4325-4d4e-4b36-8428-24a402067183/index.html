@@ -17,12 +17,17 @@
   <meta name="vmc-generated" content="1">
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "VideoObject", "name": "ShellBound for AirShip - генератор летающих кораблей в…, обзор на мод ShellBound for AirShip", "description": "Видео от канала Мир модов из VMContent! Обзор на мод ShellBound for AirShip. Смотри сейчас в VMContent.", "uploadDate": "2026-12-22T22:00:51.638028+00:00", "duration": "PT0M13S", "contentUrl": "https://zgmanmlfhoizvjwixkir.supabase.co/functions/v1/vmstorage/v/public/videos/b156effa-e828-462a-95ea-cacd197a2580/f72b4325-4d4e-4b36-8428-24a402067183.mp4", "url": "https://vmcraft.mineholde.pro/vmcontent/mir_modov/f72b4325-4d4e-4b36-8428-24a402067183/", "author": {"@type": "Person", "name": "Мир модов", "url": "https://vmcraft.mineholde.pro/vmcontent/mir_modov/"}, "interactionStatistic": {"@type": "InteractionCounter", "interactionType": {"@type": "WatchAction"}, "userInteractionCount": 9}, "thumbnailUrl": "https://zgmanmlfhoizvjwixkir.supabase.co/functions/v1/vmstorage/v/public/thumbs/f72b4325-4d4e-4b36-8428-24a402067183.jpg"}</script>
   <link rel="icon" href="/images/icon.png" type="image/png">
-  <link rel="stylesheet" href="/css/style.css?v=20261223d">
-  <link rel="stylesheet" href="/css/vmcontent.css?v=20261223d">
+  <link rel="stylesheet" href="/css/style.css?v=20261223e">
+  <link rel="stylesheet" href="/css/vmcontent.css?v=20261223e">
   <script>
     (function () {
       var q = new URLSearchParams(location.search).get("route");
-      if (q) history.replaceState(null, "", "/vmcontent/" + q.replace(/^\/+/, ""));
+      if (q) {
+        var clean = "/vmcontent/" + q.replace(/^\/+/, "");
+        history.replaceState(null, "", clean);
+        var canon = document.querySelector('link[rel="canonical"]');
+        if (canon) canon.href = "https://vmcraft.mineholde.pro" + clean.split("?")[0];
+      }
       try {
         if (!localStorage.getItem("vmcraft-cookies-ok")) document.documentElement.classList.add("cookie-pending");
       } catch (e) {}
@@ -36,10 +41,10 @@
         <button class="menu-btn" type="button" id="menuBtn" aria-expanded="false" aria-controls="siteMenu" aria-label="Меню">
           <span></span><span></span><span></span>
         </button>
-        <a class="brand" href="/index.html"><img src="/images/icon.png" alt="VMcraft"> VMcraft</a>
+        <a class="brand" href="/"><img src="/images/icon.png" alt="VMcraft"> VMcraft</a>
       </div>
       <nav class="nav-links" id="siteMenu">
-        <a data-nav="home" href="/index.html" data-i18n="navHome">Главная</a>
+        <a data-nav="home" href="/" data-i18n="navHome">Главная</a>
         <a data-nav="mods" href="/mods.html" data-i18n="navMods">Моды</a>
         <a data-nav="vmcontent" href="/vmcontent/">VMContent</a>
         <a data-nav="versions" href="/versions.html" data-i18n="navVersions">Версии</a>
@@ -93,10 +98,10 @@
     </p>
     <button type="button" class="btn btn-play" id="cookieAccept" data-i18n="cookieAccept">Принять</button>
   </aside>
-  <script src="/js/app.js?v=20261223d"></script>
+  <script src="/js/app.js?v=20261223e"></script>
   <script src="/js/cookie.js?v=20261020c"></script>
-  <script src="/js/vmcontent-config.js?v=20261223d"></script>
-  <script src="/js/vmnet.js?v=20261223d"></script>
-  <script src="/js/vmcontent.js?v=20261223d"></script>
+  <script src="/js/vmcontent-config.js?v=20261223e"></script>
+  <script src="/js/vmnet.js?v=20261223e"></script>
+  <script src="/js/vmcontent.js?v=20261223e"></script>
 </body>
 </html>

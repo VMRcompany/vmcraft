@@ -1,3 +1,7 @@
+if (/\/index\.html$/.test(location.pathname)) {
+  history.replaceState(null, "", location.pathname.replace(/index\.html$/, "") + location.search + location.hash);
+}
+
 const LATEST_JSON = "https://raw.githubusercontent.com/VMRcompany/vmcraft-updates/main/latest.json";
 const GITHUB_LATEST = "https://api.github.com/repos/VMRcompany/vmcraft-updates/releases/latest";
 const FALLBACK = {

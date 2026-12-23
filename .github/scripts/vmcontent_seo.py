@@ -180,7 +180,8 @@ def main():
                 shutil.rmtree(top)
 
     xml = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-           "  <url><loc>%s/vmcontent/</loc><changefreq>hourly</changefreq></url>" % SITE]
+           "  <url><loc>%s/vmcontent/</loc><changefreq>hourly</changefreq></url>" % SITE,
+           "  <url><loc>%s/vmcontent/search/</loc><changefreq>daily</changefreq></url>" % SITE]
     xml += ["  <url><loc>%s</loc></url>" % esc(u) for u in urls]
     xml.append("</urlset>")
     with open(os.path.join(VMC, "sitemap.xml"), "w", encoding="utf-8", newline="\n") as f:

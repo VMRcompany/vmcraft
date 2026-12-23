@@ -17,12 +17,17 @@
   <meta name="vmc-generated" content="1">
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "ProfilePage", "name": "ВоваМания|YT в VMContent от VMcraft!", "url": "https://vmcraft.mineholde.pro/vmcontent/vovaaaanchick/", "mainEntity": {"@type": "Person", "name": "ВоваМания|YT", "alternateName": "@vovaaaanchick", "description": "Снимаюсь в ютубе.", "image": null}}</script>
   <link rel="icon" href="/images/icon.png" type="image/png">
-  <link rel="stylesheet" href="/css/style.css?v=20261223d">
-  <link rel="stylesheet" href="/css/vmcontent.css?v=20261223d">
+  <link rel="stylesheet" href="/css/style.css?v=20261223e">
+  <link rel="stylesheet" href="/css/vmcontent.css?v=20261223e">
   <script>
     (function () {
       var q = new URLSearchParams(location.search).get("route");
-      if (q) history.replaceState(null, "", "/vmcontent/" + q.replace(/^\/+/, ""));
+      if (q) {
+        var clean = "/vmcontent/" + q.replace(/^\/+/, "");
+        history.replaceState(null, "", clean);
+        var canon = document.querySelector('link[rel="canonical"]');
+        if (canon) canon.href = "https://vmcraft.mineholde.pro" + clean.split("?")[0];
+      }
       try {
         if (!localStorage.getItem("vmcraft-cookies-ok")) document.documentElement.classList.add("cookie-pending");
       } catch (e) {}
@@ -36,10 +41,10 @@
         <button class="menu-btn" type="button" id="menuBtn" aria-expanded="false" aria-controls="siteMenu" aria-label="Меню">
           <span></span><span></span><span></span>
         </button>
-        <a class="brand" href="/index.html"><img src="/images/icon.png" alt="VMcraft"> VMcraft</a>
+        <a class="brand" href="/"><img src="/images/icon.png" alt="VMcraft"> VMcraft</a>
       </div>
       <nav class="nav-links" id="siteMenu">
-        <a data-nav="home" href="/index.html" data-i18n="navHome">Главная</a>
+        <a data-nav="home" href="/" data-i18n="navHome">Главная</a>
         <a data-nav="mods" href="/mods.html" data-i18n="navMods">Моды</a>
         <a data-nav="vmcontent" href="/vmcontent/">VMContent</a>
         <a data-nav="versions" href="/versions.html" data-i18n="navVersions">Версии</a>
@@ -93,10 +98,10 @@
     </p>
     <button type="button" class="btn btn-play" id="cookieAccept" data-i18n="cookieAccept">Принять</button>
   </aside>
-  <script src="/js/app.js?v=20261223d"></script>
+  <script src="/js/app.js?v=20261223e"></script>
   <script src="/js/cookie.js?v=20261020c"></script>
-  <script src="/js/vmcontent-config.js?v=20261223d"></script>
-  <script src="/js/vmnet.js?v=20261223d"></script>
-  <script src="/js/vmcontent.js?v=20261223d"></script>
+  <script src="/js/vmcontent-config.js?v=20261223e"></script>
+  <script src="/js/vmnet.js?v=20261223e"></script>
+  <script src="/js/vmcontent.js?v=20261223e"></script>
 </body>
 </html>
