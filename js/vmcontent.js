@@ -906,13 +906,54 @@
   }
 
   var LOAD_HTML = '<div class="vmc-load" role="status" aria-live="polite">' +
-    '<div class="vmc-load-ring" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>' +
-    '<b>VMContent</b><span>Загрузка ленты</span></div>';
+    '<b>VMContent</b>' +
+    '<canvas width="7" height="7" aria-hidden="true"></canvas>' +
+    '<span>Загрузка ленты</span></div>';
+  // 7x7 white pixel arc, 10 frames, one step every 100 ms, same pace as the Bedrock launch circle.
+  var SPIN_FRAMES = [
+    ["..###..", ".#...#.", "#.....#", "#.....#", ".......", ".......", "......."],
+    ["..###..", ".#...#.", "......#", "......#", "......#", ".....#.", "......."],
+    ["...##..", ".....#.", "......#", "......#", "......#", ".....#.", "...##.."],
+    ["....#..", ".....#.", "......#", "......#", "......#", ".....#.", "..###.."],
+    [".......", ".......", "......#", "......#", "#.....#", ".#...#.", "..###.."],
+    [".......", ".......", ".......", "#.....#", "#.....#", ".#...#.", "..###.."],
+    [".......", ".#.....", "#......", "#......", "#......", ".#...#.", "..###.."],
+    ["..#....", ".#.....", "#......", "#......", "#......", ".#.....", "..###.."],
+    ["..##...", ".#.....", "#......", "#......", "#......", ".#.....", "..#...."],
+    ["..###..", ".#...#.", "#......", "#......", "#......", ".#.....", "......."]
+  ];
+  var spinTimer = null;
+
+  function stopSpin() {
+    if (spinTimer) { clearInterval(spinTimer); spinTimer = null; }
+  }
+
+  function startSpin(canvas) {
+    stopSpin();
+    if (!canvas || !canvas.getContext) return;
+    var ctx = canvas.getContext("2d");
+    var frame = 0;
+    function draw() {
+      ctx.clearRect(0, 0, 7, 7);
+      ctx.fillStyle = "#fff";
+      var rows = SPIN_FRAMES[frame];
+      for (var y = 0; y < 7; y++) {
+        for (var x = 0; x < 7; x++) if (rows[y].charAt(x) === "#") ctx.fillRect(x, y, 1, 1);
+      }
+      frame = (frame + 1) % SPIN_FRAMES.length;
+    }
+    draw();
+    var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!reduce) spinTimer = setInterval(draw, 100);
+  }
 
   function mountFeed(container, opts) {
     var st = { videos: [], loading: false, end: !opts.loader, offset: 0, active: -1 };
     container.className = "vmc-feed";
-    if (opts.loader && !(opts.initial && opts.initial.length)) container.innerHTML = LOAD_HTML;
+    if (opts.loader && !(opts.initial && opts.initial.length)) {
+      container.innerHTML = LOAD_HTML;
+      startSpin(container.querySelector("canvas"));
+    }
     var io = new IntersectionObserver(function (entries) {
       entries.forEach(function (en) {
         if (en.isIntersecting && en.intersectionRatio >= 0.6) activate(+en.target.getAttribute("data-index"));
@@ -921,7 +962,7 @@
 
     function add(list) {
       var loading = container.querySelector(".vmc-load");
-      if (loading && list.length) loading.remove();
+      if (loading && list.length) { stopSpin(); loading.remove(); }
       list.forEach(function (v) {
         if (st.videos.some(function (x) { return x.id === v.id; })) return;
         var i = st.videos.length;
@@ -948,7 +989,10 @@
       } finally {
         st.loading = false;
       }
-      if (!st.videos.length) container.innerHTML = '<div class="vmc-empty"><p>' + esc(opts.empty || "Пока нет обзоров") + "</p></div>";
+      if (!st.videos.length) {
+        stopSpin();
+        container.innerHTML = '<div class="vmc-empty"><p>' + esc(opts.empty || "Пока нет обзоров") + "</p></div>";
+      }
     }
 
     function dropSource(video) {

@@ -211,56 +211,35 @@ html.vmc-modal-open { overflow: hidden; }
   text-align: center; color: var(--muted); padding: 24px; gap: 8px;
 }
 
-/* First feed load: pixel ring and Mojangles title, so the screen is not just black. */
+/* First feed load: Mojangles title, and under it the pixel circle from the Bedrock launch screen. */
 .vmc-load {
   height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
-  background: radial-gradient(circle at 50% 42%, #16324f 0%, #000 62%);
+  gap: 16px;
+  background: #3a3a3a;
   color: #fff;
 }
 .vmc-load b {
   font-family: "Mojangels Big", "Minecraft Ten", sans-serif;
-  font-size: 28px;
+  font-size: 36px;
   letter-spacing: 1px;
-  text-shadow: 3px 3px 0 #0b1c2e, 0 0 18px rgba(80, 170, 255, 0.55);
+  color: #fff;
+  text-shadow: 3px 3px 0 #1c1c1c;
+}
+.vmc-load canvas {
+  width: 84px;
+  height: 84px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 .vmc-load span {
   font-family: "Mojangels Mini", "Mojangels Big", sans-serif;
-  font-size: 14px;
-  color: #c5d4e4;
-  text-shadow: 2px 2px 0 #000;
-}
-.vmc-load-ring {
-  position: relative;
-  width: 84px;
-  height: 84px;
-  animation: vmc-spin 1.1s steps(8) infinite;
-}
-.vmc-load-ring i {
-  position: absolute;
-  left: 36px;
-  top: 0;
-  width: 12px;
-  height: 12px;
-  background: #4ea3ff;
-  box-shadow: 2px 2px 0 #0a2744;
-  transform-origin: 6px 42px;
-}
-.vmc-load-ring i:nth-child(1) { transform: rotate(0deg); opacity: 1; }
-.vmc-load-ring i:nth-child(2) { transform: rotate(45deg); opacity: .85; background: #7cbcff; }
-.vmc-load-ring i:nth-child(3) { transform: rotate(90deg); opacity: .7; }
-.vmc-load-ring i:nth-child(4) { transform: rotate(135deg); opacity: .55; }
-.vmc-load-ring i:nth-child(5) { transform: rotate(180deg); opacity: .4; }
-.vmc-load-ring i:nth-child(6) { transform: rotate(225deg); opacity: .3; }
-.vmc-load-ring i:nth-child(7) { transform: rotate(270deg); opacity: .22; }
-.vmc-load-ring i:nth-child(8) { transform: rotate(315deg); opacity: .16; }
-@keyframes vmc-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) {
-  .vmc-load-ring { animation: none; }
+  font-size: 15px;
+  color: #e6e6e6;
+  text-shadow: 2px 2px 0 #1c1c1c;
 }
 .vmc-empty h1, .vmc-empty h2 { color: #fff; margin: 0; }
 
