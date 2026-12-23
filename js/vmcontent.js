@@ -905,9 +905,14 @@
     if (preloadJob) { preloadJob.ctrl.abort(); preloadJob = null; }
   }
 
+  var LOAD_HTML = '<div class="vmc-load" role="status" aria-live="polite">' +
+    '<div class="vmc-load-ring" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>' +
+    '<b>VMContent</b><span>Загрузка ленты</span></div>';
+
   function mountFeed(container, opts) {
     var st = { videos: [], loading: false, end: !opts.loader, offset: 0, active: -1 };
     container.className = "vmc-feed";
+    if (opts.loader && !(opts.initial && opts.initial.length)) container.innerHTML = LOAD_HTML;
     var io = new IntersectionObserver(function (entries) {
       entries.forEach(function (en) {
         if (en.isIntersecting && en.intersectionRatio >= 0.6) activate(+en.target.getAttribute("data-index"));
@@ -915,6 +920,8 @@
     }, { root: container, threshold: [0.6] });
 
     function add(list) {
+      var loading = container.querySelector(".vmc-load");
+      if (loading && list.length) loading.remove();
       list.forEach(function (v) {
         if (st.videos.some(function (x) { return x.id === v.id; })) return;
         var i = st.videos.length;
