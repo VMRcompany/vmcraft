@@ -230,8 +230,8 @@ html.vmc-modal-open { overflow: hidden; }
   text-shadow: 2px 2px 0 #1c1c1c;
 }
 .vmc-load canvas {
-  width: 42px;
-  height: 42px;
+  width: 35px;
+  height: 35px;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
