@@ -1148,25 +1148,12 @@
         var req = videos("&status=eq.approved&order=created_at.desc&limit=" + PAGE + "&offset=" + offset)
           .then(function (page) { feedAt = offset + page.length; return page; });
         if (offset !== 0) return req;
-        // A slow answer is not a failure: the bridge often needs a few seconds on the first visit.
-        // Saved videos appear only if the server really does not answer.
-        var slow = setTimeout(function () {
-          if (feedAt !== 0 || offlineFeed) return;
-          savedFeed().then(function (saved) {
-            if (!saved.length || feedAt !== 0 || !currentFeed) return;
-            offlineFeed = true;
-            currentFeed.append(saved);
-            toast("Нет связи — показываю сохранённые видео");
-            watchRecovery();
-          });
-        }, 3000);
+        // Saved videos appear only after every route has failed, never just because the answer is slow.
         return req.then(function (page) {
-          clearTimeout(slow);
           if (recoveryTimer) { clearInterval(recoveryTimer); recoveryTimer = null; }
           offlineFeed = false;
           return page;
         }, function (e) {
-          clearTimeout(slow);
           return savedFeed().then(function (saved) {
             if (!saved.length) throw e;
             offlineFeed = true;

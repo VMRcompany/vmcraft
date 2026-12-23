@@ -20,8 +20,11 @@
 
   function bridges() { return unique((state.bridges || []).concat(C.bridges || [])); }
 
+  // Direct first only where supabase.co itself opens. On a blocked network the browser
+  // waits for it until the timeout, so there the bridges go first and direct is the fallback.
   function routes() {
-    var all = ["direct"].concat(bridges());
+    var list = bridges();
+    var all = state.directOk ? ["direct"].concat(list) : list.concat(["direct"]);
     var best = state.best;
     if (best && all.indexOf(best) >= 0 && Date.now() - (state.at || 0) < REMEMBER_MS) {
       all.splice(all.indexOf(best), 1);
@@ -31,12 +34,17 @@
   }
 
   function remember(route) {
+    if (route === "direct") state.directOk = true;
     if (state.best !== route || Date.now() - (state.at || 0) > 60000) {
       state.best = route;
       state.at = Date.now();
       save();
     }
   }
+
+  // Google sometimes needs up to a minute to wake the bridge up; a short timeout cuts that off.
+  var BRIDGE_MS = 60000;
+  var DIRECT_MS = 6000;
 
   function withTimeout(ms, run) {
     var ctrl = new AbortController();
@@ -80,8 +88,8 @@
 
   function probe(route) {
     var p = route === "direct"
-      ? viaDirect(BASE + "/functions/v1/vmstorage/", {}, 8000)
-      : viaBridge(route, BASE + "/functions/v1/vmstorage/", {}, 12000);
+      ? viaDirect(BASE + "/functions/v1/vmstorage/", {}, DIRECT_MS)
+      : viaBridge(route, BASE + "/functions/v1/vmstorage/", {}, BRIDGE_MS);
     return p.then(function (r) {
       if (!r.ok) throw new Error("probe " + r.status);
       return route;
@@ -93,18 +101,19 @@
   function pickRoute() {
     if (state.best && Date.now() - (state.at || 0) < REMEMBER_MS) return Promise.resolve();
     if (!ready) {
-      var list = ["direct"].concat(bridges());
+      var list = routes();
       ready = new Promise(function (resolve) {
         var left = list.length;
         list.forEach(function (route, i) {
+          // The fallback starts a little later, so a working first route is not raced for nothing.
           setTimeout(function () {
             probe(route).then(function (r) {
               if (!state.best || Date.now() - (state.at || 0) >= REMEMBER_MS) remember(r);
               resolve();
             }, function () { if (--left === 0) resolve(); });
-          }, i === 0 ? 0 : 800);
+          }, i === 0 ? 0 : 1500);
         });
-        setTimeout(resolve, 14000);
+        setTimeout(resolve, BRIDGE_MS + 5000);
       }).finally(function () { ready = null; });
     }
     return ready;
@@ -119,11 +128,10 @@
     var lastError;
     for (var i = 0; i < list.length; i++) {
       var route = list[i];
-      var known = route === state.best;
       try {
         var r = route === "direct"
-          ? await viaDirect(url, init, known ? 12000 : 7000)
-          : await viaBridge(route, url, init, known ? 15000 : 10000);
+          ? await viaDirect(url, init, DIRECT_MS)
+          : await viaBridge(route, url, init, BRIDGE_MS);
         remember(route);
         if (route !== "direct") recheckDirect();
         return r;
@@ -139,9 +147,9 @@
   function recheckDirect() {
     if (Date.now() - lastRecheck < RECHECK_MS) return;
     lastRecheck = Date.now();
-    viaDirect(BASE + "/functions/v1/vmstorage/", {}, 7000)
+    viaDirect(BASE + "/functions/v1/vmstorage/", {}, DIRECT_MS)
       .then(function (r) { if (r.ok) remember("direct"); })
-      .catch(function () {});
+      .catch(function () { state.directOk = false; save(); });
   }
 
   var NET_EVERY_MS = 6 * 60 * 60 * 1000;
