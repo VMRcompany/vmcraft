@@ -26,6 +26,24 @@ function renderMods(hits) {
   }).join("");
 }
 
+async function modrinthJson(url) {
+  let last = null;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 12000);
+      const res = await fetch(url, { cache: "no-store", signal: ctrl.signal });
+      clearTimeout(timer);
+      if (res.ok) return await res.json();
+      last = new Error("HTTP " + res.status);
+    } catch (err) {
+      last = err;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500 * (i + 1)));
+  }
+  throw last || new Error("modrinth");
+}
+
 async function loadMods(query) {
   const root = document.getElementById("modGrid");
   const t = I18N[lang];
@@ -37,7 +55,7 @@ async function loadMods(query) {
     facets: JSON.stringify([["project_type:" + modType]])
   });
   try {
-    const data = await tryJson(MODRINTH + "?" + params.toString());
+    const data = await modrinthJson(MODRINTH + "?" + params.toString());
     renderMods((data && data.hits) || []);
   } catch (_) {
     if (root) root.innerHTML = '<p class="sub">' + t.modsErr + "</p>";

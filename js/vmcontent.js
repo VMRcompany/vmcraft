@@ -186,6 +186,25 @@
     return encodeURIComponent(s);
   }
 
+  async function modrinthSearch(q) {
+    var url = "https://api.modrinth.com/v2/search?limit=8&facets=" + enc('[["project_type:mod"]]') + "&query=" + enc(q);
+    var last = null;
+    for (var i = 0; i < 3; i++) {
+      try {
+        var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+        var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 12000) : null;
+        var r = await fetch(url, ctrl ? { cache: "no-store", signal: ctrl.signal } : { cache: "no-store" });
+        if (timer) clearTimeout(timer);
+        if (!r.ok) throw new Error("modrinth " + r.status);
+        return await r.json();
+      } catch (e) {
+        last = e;
+        await new Promise(function (resolve) { setTimeout(resolve, 500 * (i + 1)); });
+      }
+    }
+    throw last || new Error("modrinth");
+  }
+
   function likeSafe(s) {
     return String(s).replace(/[*,()"\\%]/g, " ").trim();
   }
@@ -1858,8 +1877,7 @@
       if (q.length < 2) { mods.innerHTML = ""; return; }
       timer = setTimeout(async function () {
         try {
-          var r = await fetch("https://api.modrinth.com/v2/search?limit=8&facets=" + enc('[["project_type:mod"]]') + "&query=" + enc(q));
-          var data = await r.json();
+          var data = await modrinthSearch(q);
           if (modQ.value.trim() !== q) return;
           mods.innerHTML = data.hits.map(function (h, i) {
             return '<button type="button" class="vmc-mod-row" data-i="' + i + '">' + (h.icon_url ? '<img src="' + esc(h.icon_url) + '" alt="">' : "<span></span>") +
@@ -1934,13 +1952,20 @@
       try {
         var problem = await rpc("vm_check_text", { t: text });
         if (problem) throw { user: "Описание не прошло проверку: " + problem };
+        publish.textContent = "Сжимаю видео до 480p…";
+        var packed = file;
+        if (window.vmcCompress) {
+          packed = await window.vmcCompress(file, duration && trimmed() ? trim.start : 0, duration && trimmed() ? trim.end : 0, function (pct) {
+            publish.textContent = "Сжимаю видео до 480p… " + pct + "%";
+          });
+        }
         publish.textContent = "Готовлю загрузку…";
-        var ext = MIME_EXT[file.type];
+        var ext = MIME_EXT[packed.type] || MIME_EXT[file.type] || "mp4";
         var token = await accessToken(false);
         var r = await NET(STORAGE + "/upload-url", {
           method: "POST",
           headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-          body: JSON.stringify({ ext: ext, size: file.size })
+          body: JSON.stringify({ ext: ext, size: packed.size })
         });
         var ticketText = await r.text();
         if (!r.ok) throw ApiError(r.status, ticketText);
@@ -1949,7 +1974,7 @@
         await new Promise(function (resolve, reject) {
           var xhr = new XMLHttpRequest();
           xhr.open("PUT", ticket.url);
-          xhr.setRequestHeader("Content-Type", ticket.contentType || file.type);
+          xhr.setRequestHeader("Content-Type", ticket.contentType || packed.type || file.type);
           xhr.upload.onprogress = function (e) {
             if (!e.lengthComputable) return;
             progress.value = Math.round(e.loaded / e.total * 100);
@@ -1957,13 +1982,13 @@
           };
           xhr.onload = function () { xhr.status < 300 ? resolve() : reject({ status: xhr.status }); };
           xhr.onerror = function () { reject(new Error("network")); };
-          xhr.send(file);
+          xhr.send(packed);
         });
         await rest("POST", "/rest/v1/videos", {
           author_id: session.user_id, mod_source: "modrinth", mod_id: mod.id, mod_slug: mod.slug,
-          mod_title: mod.title, mod_icon: mod.icon, description: text, storage_key: ticket.key, size_bytes: file.size,
-          trim_start: duration && trimmed() ? +trim.start.toFixed(1) : 0,
-          trim_end: duration && trimmed() ? +trim.end.toFixed(1) : null
+          mod_title: mod.title, mod_icon: mod.icon, description: text, storage_key: ticket.key, size_bytes: packed.size,
+          trim_start: packed === file && duration && trimmed() ? +trim.start.toFixed(1) : 0,
+          trim_end: packed === file && duration && trimmed() ? +trim.end.toFixed(1) : null
         }, MINIMAL);
         uploading = false;
         openModal('<h2>Отправлено на проверку</h2><p class="vmc-muted">Бот проверит речь и описание. Обычно это 1–3 минуты. Статус видно на твоём канале.</p>' +

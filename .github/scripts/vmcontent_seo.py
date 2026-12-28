@@ -130,9 +130,16 @@ def main():
             '<li><a href="/vmcontent/%s/%s">%s</a></li>' % (esc(c["username"]), v["id"],
                                                              esc("Обзор на мод " + (v.get("mod_title") or "")))
             for v in vids[:100])
-        body = ('<div class="vmc-page vmc-seo"><h1>%s</h1><p>@%s · %d подписчиков · %d обзоров</p>%s<ul>%s</ul></div>'
-                % (esc(name), esc(c["username"]), c.get("subscribers_count") or 0, c.get("videos_count") or 0,
-                   "<p>%s</p>" % esc(c["description"]) if c.get("description") else "", items))
+        avatar = media(c.get("avatar_key"))
+        thumbs = "".join(
+            '<a href="/vmcontent/%s/%s"><img src="%s" alt="%s" width="180" height="320"></a>'
+            % (esc(c["username"]), v["id"], esc(media(v.get("thumb_key"))), esc(v.get("mod_title") or "Обзор"))
+            for v in vids[:24] if v.get("thumb_key"))
+        body = ('<div class="vmc-page vmc-seo"><h1>%s</h1>%s<p>@%s · %d подписчиков · %d обзоров</p>%s<div>%s</div><ul>%s</ul></div>'
+                % (esc(name),
+                   '<img src="%s" alt="%s" width="96" height="96">' % (esc(avatar), esc(name)) if avatar else "",
+                   esc(c["username"]), c.get("subscribers_count") or 0, c.get("videos_count") or 0,
+                   "<p>%s</p>" % esc(c["description"]) if c.get("description") else "", thumbs, items))
         jsonld = {"@context": "https://schema.org", "@type": "ProfilePage", "name": title, "url": url,
                   "mainEntity": {"@type": "Person", "name": name, "alternateName": "@" + c["username"],
                                  "description": c.get("description") or "", "image": media(c.get("avatar_key")) or None}}
@@ -147,9 +154,12 @@ def main():
             vtitle = "%s, обзор на мод %s" % (lead, mod)
             vdesc = "Видео от канала %s из VMContent! Обзор на мод %s. Смотри сейчас в VMContent." % (name, mod)
             thumb = media(v.get("thumb_key"))
+            video_src = media(v.get("storage_key"))
             vbody = ('<div class="vmc-page vmc-seo"><h1>%s</h1><p><a href="/vmcontent/%s">%s</a> · %d просмотров · %d лайков</p>'
-                     '%s<p><a href="https://modrinth.com/mod/%s">Мод %s на Modrinth</a></p></div>'
+                     '%s%s%s<p><a href="https://modrinth.com/mod/%s">Мод %s на Modrinth</a></p></div>'
                      % (esc(vtitle), esc(c["username"]), esc(name), v.get("views_count") or 0, v.get("likes_count") or 0,
+                        '<video controls playsinline preload="metadata" poster="%s" src="%s"></video>' % (esc(thumb), esc(video_src)) if video_src else "",
+                        '<img src="%s" alt="%s" width="360" height="640">' % (esc(thumb), esc(vtitle)) if thumb else "",
                         "<p>%s</p>" % esc(v["description"]) if v.get("description") else "",
                         esc(v.get("mod_slug") or v.get("mod_id") or ""), esc(mod)))
             jsonld = {"@context": "https://schema.org", "@type": "VideoObject", "name": vtitle, "description": vdesc,

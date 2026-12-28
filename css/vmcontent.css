@@ -6,6 +6,7 @@ html.vmc-modal-open { overflow: hidden; }
 .vmc {
   display: grid;
   grid-template-columns: 230px 1fr;
+  height: calc(100vh - var(--vmc-top, 64px));
   height: calc(100dvh - var(--vmc-top, 64px));
   font-family: "Segoe UI", system-ui, sans-serif;
 }
@@ -288,7 +289,7 @@ html.vmc-modal-open { overflow: hidden; }
 }
 .vmc-modal[hidden] { display: none; }
 .vmc-modal-card {
-  position: relative; width: min(480px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto;
+  position: relative; width: min(480px, 100%); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto;
   background: #161619; border: 1px solid var(--line); border-radius: 18px; padding: 22px;
   color: #fff; font-family: "Segoe UI", system-ui, sans-serif; box-sizing: border-box;
 }
@@ -392,7 +393,7 @@ html.vmc-modal-open { overflow: hidden; }
 .vmc-reply-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 0 8px; padding: 6px 10px; border-radius: 10px; background: var(--surface-2); font-size: 13px; color: var(--muted); }
 .vmc-reply-bar .vmc-link { background: none; border: 0; color: var(--faint); cursor: pointer; font: inherit; }
 .vmc-modal.is-sheet { align-items: flex-end; padding: 0; }
-.vmc-modal.is-sheet .vmc-modal-card { width: min(560px, 100%); border-radius: 18px 18px 0 0; max-height: 80dvh; }
+.vmc-modal.is-sheet .vmc-modal-card { width: min(560px, 100%); border-radius: 18px 18px 0 0; max-height: 80vh; max-height: 80dvh; }
 .vmc-sheet-stats { display: flex; justify-content: space-around; margin: 6px 0 14px; text-align: center; }
 .vmc-sheet-stats span { display: flex; flex-direction: column; color: var(--faint); font-size: 12px; }
 .vmc-sheet-stats b { color: #fff; font-size: 18px; }
